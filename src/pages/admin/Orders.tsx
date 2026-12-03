@@ -147,7 +147,7 @@ export default function AdminOrders() {
               <button
                 key={f}
                 onClick={() => setFilter(f)}
-                className={`min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-all active:scale-95 shadow-xs ${
+                className={`min-h-[44px] px-3 sm:px-3.5 py-2 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-all active:scale-95 shadow-xs ${
                   filter === f
                     ? "bg-[#2E7D32] text-white shadow-sm shadow-[#2E7D32]/20"
                     : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
@@ -159,6 +159,7 @@ export default function AdminOrders() {
           </div>
 
           <div className="bg-white lg:bg-transparent lg:rounded-xl lg:card-shadow lg:overflow-hidden lg:flex-1 lg:min-h-0">
+            {/* RESPONSIVE: desktop table / mobile card dual view */}
             {/* Desktop Table View */}
             <div className="hidden lg:block overflow-x-auto lg:h-full lg:overflow-y-auto bg-white">
               <table className="w-full text-sm">

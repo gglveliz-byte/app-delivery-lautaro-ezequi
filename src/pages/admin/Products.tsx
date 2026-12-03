@@ -66,7 +66,7 @@ export default function AdminProducts() {
           <div className="flex gap-2 mb-3 lg:mb-4 lg:shrink-0">
             <button
               onClick={() => setActiveTab("ranking")}
-              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all active:scale-95 shadow-xs ${
+              className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all active:scale-95 shadow-xs ${
                 activeTab === "ranking"
                   ? "bg-[#2E7D32] text-white shadow-sm shadow-[#2E7D32]/20"
                   : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
@@ -76,7 +76,7 @@ export default function AdminProducts() {
             </button>
             <button
               onClick={() => setActiveTab("all")}
-              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all active:scale-95 shadow-xs ${
+              className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all active:scale-95 shadow-xs ${
                 activeTab === "all"
                   ? "bg-[#2E7D32] text-white shadow-sm shadow-[#2E7D32]/20"
                   : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
@@ -111,6 +111,7 @@ export default function AdminProducts() {
                   </div>
 
               <div className="bg-white lg:bg-transparent lg:rounded-xl lg:card-shadow lg:overflow-hidden lg:flex-1 lg:min-h-0">
+                {/* RESPONSIVE: desktop table / mobile card dual view */}
                 {/* Desktop Table View */}
                 <div className="hidden lg:block overflow-x-auto lg:h-full lg:overflow-y-auto bg-white">
                   <table className="w-full text-sm">
@@ -149,7 +150,7 @@ export default function AdminProducts() {
                   </table>
                 </div>
 
-                {/* Mobile Card View */}
+                {/* RESPONSIVE: Mobile card view for Rankings */}
                 <div className="lg:hidden flex flex-col gap-3 pb-4">
                   {topProducts.length === 0 ? (
                     <div className="p-4 text-center text-gray-500 text-sm">Sin datos</div>
@@ -211,7 +212,7 @@ export default function AdminProducts() {
                     <p className="text-sm font-medium text-red-600 mb-3">{errorAll}</p>
                     <button
                       onClick={loadAllProducts}
-                      className="min-h-[40px] px-4 py-2 bg-[#2E7D32] text-white rounded-xl text-xs sm:text-sm font-semibold hover:bg-[#1B5E20] transition-colors"
+                      className="min-h-[44px] px-4 py-2 bg-[#2E7D32] text-white rounded-xl text-xs sm:text-sm font-semibold hover:bg-[#1B5E20] transition-colors"
                     >
                       Reintentar
                     </button>
@@ -222,7 +223,7 @@ export default function AdminProducts() {
                   </div>
                 ) : (
                   <>
-                    {/* Desktop Table View */}
+                    {/* RESPONSIVE: desktop table / mobile card dual view — All Products TABLE SECTION */}
                     <div className="hidden lg:block overflow-x-auto lg:h-full lg:overflow-y-auto bg-white">
                       <table className="w-full text-sm">
                     <thead className="bg-gray-50 text-gray-600 lg:sticky lg:top-0 lg:z-10">
@@ -290,7 +291,7 @@ export default function AdminProducts() {
                     </table>
                   </div>
 
-                  {/* Mobile Card View */}
+                  {/* RESPONSIVE: Mobile card view for All Products */}
                   <div className="lg:hidden flex flex-col gap-3 pb-4">
                     {filteredProducts.length === 0 && !loadingAll ? (
                       <div className="p-4 text-center text-gray-500 text-sm">No se encontraron productos</div>

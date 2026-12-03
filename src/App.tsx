@@ -3,6 +3,8 @@ import { lazy, Suspense, useEffect } from 'react'
 import { Loader2 } from 'lucide-react'
 import SessionGuard from '@/components/SessionGuard'
 import { QueryProvider } from '@/providers/QueryProvider'
+import DriverLayout from '@/components/DriverLayout'
+import CustomerLayout from '@/components/CustomerLayout'
 import { trpcMutate } from '@/hooks/useDeliveryData'
 import { getSession } from '@/hooks/useSessionSync'
 
@@ -90,21 +92,21 @@ function AnimatedRoutes() {
         <Route path="/" element={<PageTransition><Welcome /></PageTransition>} />
         <Route path="/register" element={<PageTransition><Register /></PageTransition>} />
         <Route path="/customer-login" element={<PageTransition><CustomerLogin /></PageTransition>} />
-        <Route path="/home" element={<SessionGuard role="customer"><PageTransition><CustomerHome /></PageTransition></SessionGuard>} />
-        <Route path="/search" element={<SessionGuard role="customer"><PageTransition><CustomerSearch /></PageTransition></SessionGuard>} />
-        <Route path="/commerce/:id" element={<SessionGuard role="customer"><PageTransition><CommerceDetail /></PageTransition></SessionGuard>} />
-        <Route path="/cart" element={<SessionGuard role="customer"><PageTransition><Cart /></PageTransition></SessionGuard>} />
-        <Route path="/order/:id" element={<SessionGuard role="customer"><PageTransition><OrderTracking /></PageTransition></SessionGuard>} />
-        <Route path="/chat/:orderId" element={<SessionGuard role="customer"><PageTransition><Chat /></PageTransition></SessionGuard>} />
-        <Route path="/profile" element={<SessionGuard role="customer"><PageTransition><CustomerProfile /></PageTransition></SessionGuard>} />
+        <Route path="/home" element={<SessionGuard role="customer"><PageTransition><CustomerLayout><CustomerHome /></CustomerLayout></PageTransition></SessionGuard>} />
+        <Route path="/search" element={<SessionGuard role="customer"><PageTransition><CustomerLayout><CustomerSearch /></CustomerLayout></PageTransition></SessionGuard>} />
+        <Route path="/commerce/:id" element={<SessionGuard role="customer"><PageTransition><CustomerLayout><CommerceDetail /></CustomerLayout></PageTransition></SessionGuard>} />
+        <Route path="/cart" element={<SessionGuard role="customer"><PageTransition><CustomerLayout><Cart /></CustomerLayout></PageTransition></SessionGuard>} />
+        <Route path="/order/:id" element={<SessionGuard role="customer"><PageTransition><CustomerLayout><OrderTracking /></CustomerLayout></PageTransition></SessionGuard>} />
+        <Route path="/chat/:orderId" element={<SessionGuard role="customer"><PageTransition><CustomerLayout><Chat /></CustomerLayout></PageTransition></SessionGuard>} />
+        <Route path="/profile" element={<SessionGuard role="customer"><PageTransition><CustomerLayout><CustomerProfile /></CustomerLayout></PageTransition></SessionGuard>} />
 
         {/* Driver App Routes */}
-        <Route path="/driver" element={<SessionGuard role="driver"><DriverHome /></SessionGuard>} />
-        <Route path="/driver/order/:id" element={<SessionGuard role="driver"><DriverOrder /></SessionGuard>} />
-        <Route path="/driver/earnings" element={<SessionGuard role="driver"><DriverEarnings /></SessionGuard>} />
-        <Route path="/driver/profile" element={<SessionGuard role="driver"><DriverProfile /></SessionGuard>} />
-        <Route path="/driver/chat/:orderId" element={<SessionGuard role="driver"><DriverChat /></SessionGuard>} />
-        <Route path="/driver/history" element={<SessionGuard role="driver"><DriverHistory /></SessionGuard>} />
+        <Route path="/driver" element={<SessionGuard role="driver"><DriverLayout><DriverHome /></DriverLayout></SessionGuard>} />
+        <Route path="/driver/order/:id" element={<SessionGuard role="driver"><DriverLayout><DriverOrder /></DriverLayout></SessionGuard>} />
+        <Route path="/driver/earnings" element={<SessionGuard role="driver"><DriverLayout><DriverEarnings /></DriverLayout></SessionGuard>} />
+        <Route path="/driver/profile" element={<SessionGuard role="driver"><DriverLayout><DriverProfile /></DriverLayout></SessionGuard>} />
+        <Route path="/driver/chat/:orderId" element={<SessionGuard role="driver"><DriverLayout><DriverChat /></DriverLayout></SessionGuard>} />
+        <Route path="/driver/history" element={<SessionGuard role="driver"><DriverLayout><DriverHistory /></DriverLayout></SessionGuard>} />
 
         {/* Commerce Dashboard Routes */}
         <Route path="/commerce" element={<SessionGuard role="merchant"><CommerceDashboard /></SessionGuard>} />

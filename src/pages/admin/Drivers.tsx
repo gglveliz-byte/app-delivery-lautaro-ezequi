@@ -125,18 +125,19 @@ export default function AdminDrivers() {
 
               {/* Drivers Table */}
               <div className="bg-white lg:bg-transparent lg:rounded-xl lg:card-shadow lg:overflow-hidden lg:flex-1 lg:min-h-0">
+                {/* RESPONSIVE: desktop table / mobile card dual view */}
                 {/* Desktop Table View */}
                 <div className="hidden lg:block overflow-x-auto lg:h-full lg:overflow-y-auto bg-white">
                   <table className="w-full text-sm">
                     <thead className="bg-gray-50 text-gray-600 lg:sticky lg:top-0 lg:z-10">
                       <tr>
-                        <th className="text-left px-4 py-3 font-medium">Repartidor</th>
-                        <th className="text-left px-4 py-3 font-medium">Vehiculo</th>
-                        <th className="text-left px-4 py-3 font-medium">Patente</th>
-                        <th className="text-left px-4 py-3 font-medium">Estado</th>
-                        <th className="text-left px-4 py-3 font-medium">Ubicacion</th>
-                        <th className="text-left px-4 py-3 font-medium">Calif.</th>
-                        <th className="text-left px-4 py-3 font-medium">Acciones</th>
+                        <th className="text-left px-4 py-3 font-medium text-xs lg:text-sm">Repartidor</th>
+                        <th className="text-left px-4 py-3 font-medium text-xs lg:text-sm">Vehiculo</th>
+                        <th className="text-left px-4 py-3 font-medium text-xs lg:text-sm">Patente</th>
+                        <th className="text-left px-4 py-3 font-medium text-xs lg:text-sm">Estado</th>
+                        <th className="text-left px-4 py-3 font-medium text-xs lg:text-sm">Ubicacion</th>
+                        <th className="text-left px-4 py-3 font-medium text-xs lg:text-sm">Calif.</th>
+                        <th className="text-left px-4 py-3 font-medium text-xs lg:text-sm">Acciones</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-50">
@@ -171,8 +172,8 @@ export default function AdminDrivers() {
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
-                              <button onClick={() => openEdit(d)} className="text-xs text-blue-600 hover:bg-blue-50 px-2 py-1 rounded-lg transition-colors">Editar</button>
-                              <button onClick={() => handleDeleteDriver(d.id, d.name)} className="p-1.5 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50" title="Eliminar">
+                              <button onClick={() => openEdit(d)} className="min-h-[44px] min-w-[44px] flex items-center justify-center px-2 text-xs text-blue-600 hover:bg-blue-50 rounded-lg transition-colors">Editar</button>
+                              <button onClick={() => handleDeleteDriver(d.id, d.name)} className="min-h-[44px] min-w-[44px] flex items-center justify-center p-0 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50" title="Eliminar">
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
@@ -233,13 +234,13 @@ export default function AdminDrivers() {
                         <div className="pt-2 border-t border-gray-100 flex items-center justify-end gap-2">
                           <button
                             onClick={() => openEdit(d)}
-                            className="min-h-[40px] px-4 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl transition-all active:scale-95"
+                            className="min-h-[44px] px-4 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-xl transition-all active:scale-95"
                           >
                             Editar
                           </button>
                           <button
                             onClick={() => handleDeleteDriver(d.id, d.name)}
-                            className="min-h-[40px] w-10 flex items-center justify-center text-red-600 bg-red-50 hover:bg-red-100 rounded-xl transition-all active:scale-95"
+                            className="min-h-[44px] w-12 flex items-center justify-center text-red-600 bg-red-50 hover:bg-red-100 rounded-xl transition-all active:scale-95"
                             title="Eliminar"
                           >
                             <Trash2 className="w-4 h-4" />
