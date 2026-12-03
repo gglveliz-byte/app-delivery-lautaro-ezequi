@@ -181,7 +181,6 @@ export default function AdminCommerces() {
               </div>
 
               <div className="bg-white lg:bg-transparent lg:rounded-xl lg:card-shadow lg:overflow-hidden lg:flex-1 lg:min-h-0">
-                {/* RESPONSIVE: desktop table / mobile card dual view */}
                 {/* Desktop Table View */}
                 <div className="hidden lg:block overflow-x-auto lg:h-full lg:overflow-y-auto bg-white">
                   <table className="w-full text-sm">
@@ -224,14 +223,14 @@ export default function AdminCommerces() {
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex items-center gap-2">
-                              <button onClick={() => toggleStatus(c.id)} className="w-9 h-9 flex items-center justify-center p-0 text-gray-400 hover:text-[#2E7D32] rounded-lg hover:bg-green-50" title={c.status === "active" ? "Suspender" : "Activar"}>
+                              <button onClick={() => toggleStatus(c.id)} className="p-1.5 text-gray-400 hover:text-[#2E7D32] rounded-lg hover:bg-green-50" title={c.status === "active" ? "Suspender" : "Activar"}>
                                 {c.status === "active" || c.status === "pending" ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                               </button>
-                              <button onClick={() => openEdit(c)} className="w-9 h-9 flex items-center justify-center p-0 text-gray-400 hover:text-blue-600 rounded-lg hover:bg-blue-50" title="Editar">
+                              <button onClick={() => openEdit(c)} className="p-1.5 text-gray-400 hover:text-blue-600 rounded-lg hover:bg-blue-50" title="Editar">
                                 <span className="hidden lg:inline text-xs font-medium">Editar</span>
                                 <span className="lg:hidden text-[10px] font-medium uppercase">Ed</span>
                               </button>
-                              <button onClick={() => openDeleteConfirm(c)} className="w-9 h-9 flex items-center justify-center p-0 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50" title="Eliminar">
+                              <button onClick={() => openDeleteConfirm(c)} className="p-1.5 text-gray-400 hover:text-red-600 rounded-lg hover:bg-red-50" title="Eliminar">
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
@@ -288,7 +287,7 @@ export default function AdminCommerces() {
                         <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
                           <button
                             onClick={() => toggleStatus(c.id)}
-                            className="min-h-[44px] px-3 flex items-center gap-1.5 text-xs font-semibold text-gray-700 hover:text-[#2E7D32] bg-gray-100 hover:bg-green-50 rounded-xl transition-all active:scale-95"
+                            className="min-h-[40px] px-3 flex items-center gap-1.5 text-xs font-semibold text-gray-700 hover:text-[#2E7D32] bg-gray-100 hover:bg-green-50 rounded-xl transition-all active:scale-95"
                             title={c.status === "active" ? "Suspender" : "Activar"}
                           >
                             {c.status === "active" || c.status === "pending" ? <EyeOff className="w-4 h-4 text-amber-600" /> : <Eye className="w-4 h-4 text-green-600" />}

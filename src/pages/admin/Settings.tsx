@@ -165,7 +165,6 @@ export default function AdminSettings() {
           </div>
         ) : (
           <>
-            {/* RESPONSIVE: settings sections — stacked single column on mobile, compact spacing via padding */}
             {saved && (
               <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm animate-fade-in shadow-xs">
                 <CheckCircle className="w-4 h-4 text-green-600 shrink-0" />
@@ -314,14 +313,14 @@ export default function AdminSettings() {
                     <span className="text-xs sm:text-sm font-semibold text-gray-800 w-24 sm:w-28 shrink-0">{report.label}</span>
                     <button
                       onClick={() => handleExport(report.type, "pdf")}
-                      className="flex-1 min-h-[44px] px-3 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50 hover:border-[#2E7D32] active:scale-95 transition-all flex items-center justify-center gap-1.5 shadow-2xs"
+                      className="flex-1 min-h-[40px] px-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50 hover:border-[#2E7D32] active:scale-95 transition-all flex items-center justify-center gap-1.5 shadow-2xs"
                     >
                       <FileText className="w-3.5 h-3.5 text-[#2E7D32]" />
                       PDF
                     </button>
                     <button
                       onClick={() => handleExport(report.type, "excel")}
-                      className="flex-1 min-h-[44px] px-3 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50 hover:border-[#2E7D32] active:scale-95 transition-all flex items-center justify-center gap-1.5 shadow-2xs"
+                      className="flex-1 min-h-[40px] px-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50 hover:border-[#2E7D32] active:scale-95 transition-all flex items-center justify-center gap-1.5 shadow-2xs"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5 text-[#2E7D32]" />
                       Excel

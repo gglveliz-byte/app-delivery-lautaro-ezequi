@@ -140,7 +140,6 @@ export default function AdminDashboard() {
           <div className="lg:h-full lg:grid lg:grid-cols-3 gap-0 lg:gap-3 p-2 sm:p-3 lg:p-4">
             {/* Left Column */}
             <div className="lg:col-span-2 lg:overflow-y-auto space-y-2 lg:space-y-3 pb-4 lg:pb-0">
-              {/* RESPONSIVE: KPI cards + charts — 4-col on xl, 2-col on mobile */}
               {/* KPI Cards */}
               <div className="grid grid-cols-2 xl:grid-cols-4 gap-2 lg:gap-3">
                 <KpiCard icon={ShoppingBag} label="Pedidos totales" value={String(kpi.totalOrders)} color="bg-blue-100 text-blue-600" />
@@ -174,7 +173,7 @@ export default function AdminDashboard() {
                       <button
                         key={p}
                         onClick={() => setPeriod(p)}
-                        className={`min-h-[44px] px-3 sm:px-3.5 py-2 text-xs font-semibold rounded-md transition-all active:scale-95 ${period === p ? "bg-white text-[#2E7D32] shadow-xs" : "text-gray-500 hover:text-gray-800"}`}
+                        className={`min-h-[28px] px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold rounded-md transition-all active:scale-95 ${period === p ? "bg-white text-[#2E7D32] shadow-xs" : "text-gray-500 hover:text-gray-800"}`}
                       >
                         {p === "day" ? "Día" : p === "week" ? "Semana" : p === "month" ? "Mes" : "Año"}
                       </button>
