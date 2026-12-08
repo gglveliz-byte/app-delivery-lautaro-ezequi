@@ -520,11 +520,9 @@ export default function OrderTracking() {
             </div>
           </div>
 
-          <div className="mb-20" />
+          <div className="flex flex-col"><ChatBubble orderId={order.id} /></div>
         </>
       )}
-
-      {!isDelivered && !isCancelled && <ChatBubble orderId={order.id} />}
 
       {isDelivered && (
         <div className="px-4 mt-6 mb-6">

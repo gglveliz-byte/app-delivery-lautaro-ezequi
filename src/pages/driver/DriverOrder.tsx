@@ -454,7 +454,7 @@ export default function DriverOrder() {
           <div className="bg-green-50 rounded-xl p-4 text-center">
             <CheckCircle className="w-10 h-10 text-[#2E7D32] mx-auto mb-2" />
             <p className="text-sm font-medium text-gray-800">Entrega completada!</p>
-            <p className="text-xs text-gray-500 mt-1">Ganancia: ${order.deliveryFee}</p>
+            <p className="text-xs text-gray-500 mt-1">Tarifa de envío: ${order.deliveryFee}</p>
             <p className="text-xs text-gray-400 mt-2">Redirigiendo en 3 segundos...</p>
           </div>
         </div>
