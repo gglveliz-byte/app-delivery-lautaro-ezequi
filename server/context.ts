@@ -144,16 +144,16 @@ async function getMerchantFromCookie(headers: Headers, resHeaders: Headers): Pro
   return result[0] || null;
 }
 
-export async function createContext(
-  opts: FetchCreateContextFnOptions,
-): Promise<TrpcContext> {
-  const ctx: TrpcContext = { req: opts.req, resHeaders: opts.resHeaders };
-  try {
-    ctx.customer = await getCustomerFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
-    ctx.admin = await getAdminFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
-    ctx.driver = await getDriverFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
-    ctx.merchant = await getMerchantFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
-  } catch {}
-  try { ctx.commercial = await getCommercialSession(opts.req.headers); } catch {}
+export async function createRequestContext(req: Request, resHeaders: Headers): Promise<TrpcContext> {
+  const ctx: TrpcContext = { req, resHeaders };
+  try { ctx.customer = await getCustomerFromCookie(req.headers, resHeaders) ?? undefined; } catch {}
+  try { ctx.admin = await getAdminFromCookie(req.headers, resHeaders) ?? undefined; } catch {}
+  try { ctx.driver = await getDriverFromCookie(req.headers, resHeaders) ?? undefined; } catch {}
+  try { ctx.merchant = await getMerchantFromCookie(req.headers, resHeaders) ?? undefined; } catch {}
+  try { ctx.commercial = await getCommercialSession(req.headers); } catch {}
   return ctx;
+}
+
+export function createContext(opts: FetchCreateContextFnOptions) {
+  return createRequestContext(opts.req, opts.resHeaders);
 }

@@ -71,6 +71,13 @@
       "when": 1796765400009,
       "tag": "0009_commission_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796766050939,
+      "tag": "0010_order_delivery_coordinates",
+      "breakpoints": true
     }
   ]
 }

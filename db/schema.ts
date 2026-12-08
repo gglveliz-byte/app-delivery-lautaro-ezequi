@@ -188,6 +188,8 @@ export const orders = pgTable("orders", {
   transferRecipient: varchar("transfer_recipient", { length: 12 }).$type<"driver">(),
   paymentReceipt: text("payment_receipt"),
   deliveryAddress: text("delivery_address").notNull(),
+  deliveryLat: numeric("delivery_lat", { precision: 10, scale: 8 }),
+  deliveryLng: numeric("delivery_lng", { precision: 11, scale: 8 }),
   customerPhone: varchar("customer_phone", { length: 20 }),
   notes: text("notes"),
   commerceSettled: boolean("commerce_settled").default(false).notNull(),

@@ -1,10 +1,22 @@
 import { useNavigate } from "react-router";
-import { MapPin, Clock, Navigation, User, Settings, List, BarChart3, Loader2, Package } from "lucide-react";
+import { MapPin, Navigation, User, Settings, List, BarChart3, Loader2, Package } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import { useDriverSession } from "@/hooks/useDeliveryData";
 import { useDriverEvents } from "@/hooks/useOrderEvents";
 import { useDriverNotification } from "@/hooks/useDriverNotification";
 import { useState, useEffect, useRef } from "react";
+
+interface DriverOffer {
+  id: number;
+  commerceName: string | null;
+  lat: string | null;
+  lng: string | null;
+  deliveryFee: string | null;
+  deliveryAddress: string;
+  total: string;
+  paymentMethod: "cash" | "transfer";
+  transferRecipient: "driver" | null;
+}
 
 function getDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
@@ -13,7 +25,8 @@ function getDistance(lat1: number, lng1: number, lat2: number, lng2: number): nu
   const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) *
     Math.sin(dLng / 2) * Math.sin(dLng / 2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const stable = Math.min(1, Math.max(0, a));
+  const c = 2 * Math.atan2(Math.sqrt(stable), Math.sqrt(1 - stable));
   return R * c;
 }
 
@@ -21,21 +34,31 @@ export default function DriverHome() {
   const navigate = useNavigate();
   const driverSession = useDriverSession();
   const driverId = driverSession?.id ?? null;
-  const [isOnline, setIsOnline] = useState(true);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const utils = trpc.useUtils();
   const { notifyNewOrder } = useDriverNotification();
-  useDriverEvents(driverId || undefined, utils, notifyNewOrder);
 
-  const { data: availableOrders, isLoading } = trpc.order.getAvailableForDriver.useQuery(
-    undefined,
-    { enabled: !!driverId, refetchInterval: 15000 }
-  );
-
-  const { data: driverProfile } = trpc.driver.getById.useQuery(
-    { id: driverId! },
-    { enabled: !!driverId }
-  );
+  const { data: driverProfile, isLoading: profileLoading, isError: profileError } =
+    trpc.driver.getById.useQuery(
+      { id: driverId! },
+      { enabled: !!driverId, refetchInterval: 15000 }
+    );
+  const { data: activeOrders, isLoading: activeLoading, isError: activeError, refetch: refetchActive } =
+    trpc.driver.getActiveOrders.useQuery(
+      { id: driverId! },
+      { enabled: !!driverId, refetchInterval: 10000 }
+    );
+  const hasActiveOrder = !!activeOrders?.length;
+  const isBusy = hasActiveOrder || driverProfile?.status === "busy";
+  const isOnline = driverProfile?.status === "online";
+  const canTakeOrders = isOnline && !isBusy && !activeLoading && !activeError;
+  useDriverEvents(driverId || undefined, utils, canTakeOrders ? notifyNewOrder : undefined);
+  const { data: availableOrders, isLoading, isError: offersError, refetch: refetchOffers } =
+    trpc.order.getAvailableForDriver.useQuery(
+      undefined,
+      { enabled: !!driverId && canTakeOrders, refetchInterval: 15000 }
+    );
 
   const { data: earnings } = trpc.driver.getEarnings.useQuery(
     { id: driverId! },
@@ -44,57 +67,28 @@ export default function DriverHome() {
 
   const acceptOrderMutation = trpc.driver.acceptOrder.useMutation({
     onSuccess: () => {
-      utils.order.getAvailableForDriver.invalidate();
+      void utils.order.getAvailableForDriver.invalidate();
+      if (driverId) {
+        void utils.driver.getActiveOrders.invalidate({ id: driverId });
+        void utils.driver.getById.invalidate({ id: driverId });
+      }
     },
   });
 
-  const updateLocationMutation = trpc.driver.updateLocation.useMutation();
+  const { mutate: updateLocation } = trpc.driver.updateLocation.useMutation();
   const updateStatusMutation = trpc.driver.updateStatus.useMutation();
-
-  const isMountedRef = useRef(true);
-  const pendingStatusRef = useRef(false);
-
-  // Set driver online when opening the app and sync with backend
-  useEffect(() => {
-    if (!driverId) return;
-
-    isMountedRef.current = true;
-    setIsOnline(true);
-
-    const syncStatus = async () => {
-      if (pendingStatusRef.current || !isMountedRef.current) return;
-      pendingStatusRef.current = true;
-      try {
-        await updateStatusMutation.mutateAsync({ id: driverId, status: "online" });
-      } catch {
-        // ignore
-      } finally {
-        pendingStatusRef.current = false;
-        if (isMountedRef.current) {
-          syncTimeout = setTimeout(syncStatus, 30000);
-        }
-      }
-    };
-
-    let syncTimeout = setTimeout(syncStatus, 0);
-
-    return () => {
-      isMountedRef.current = false;
-      clearTimeout(syncTimeout);
-    };
-  }, [driverId]);
 
   const lastUpdateRef = useRef(0);
   const THROTTLE_MS = 15000;
 
   useEffect(() => {
-    if (!driverId) return;
+    if (!driverId || !navigator.geolocation || (!isOnline && !isBusy)) return;
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const now = Date.now();
         if (now - lastUpdateRef.current < THROTTLE_MS) return;
         lastUpdateRef.current = now;
-        updateLocationMutation.mutate({
+        updateLocation({
           id: driverId,
           lat: String(pos.coords.latitude),
           lng: String(pos.coords.longitude),
@@ -104,9 +98,9 @@ export default function DriverHome() {
       { enableHighAccuracy: true, maximumAge: 30000, timeout: 10000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [driverId, updateLocationMutation]);
+  }, [driverId, isOnline, isBusy, updateLocation]);
 
-  const todayEarnings = earnings?.reduce((acc: number, e: any) => {
+  const todayEarnings = earnings?.reduce((acc, e) => {
     const today = new Date().toISOString().split("T")[0];
     const entryDate = e.date;
     if (entryDate === today) return acc + parseFloat(String(e.amount));
@@ -114,23 +108,30 @@ export default function DriverHome() {
   }, 0) || 0;
 
   const handleAcceptOrder = async (orderId: number) => {
-    if (!driverId) return;
+    if (!driverId || !canTakeOrders || acceptOrderMutation.isPending) return;
+    setActionError(null);
     try {
       await acceptOrderMutation.mutateAsync({ driverId, orderId });
       navigate(`/driver/order/${orderId}`);
     } catch (err) {
-      console.error(err);
+      setActionError(err instanceof Error ? err.message : "No se pudo aceptar el pedido.");
+      void utils.order.getAvailableForDriver.invalidate();
     }
   };
 
   const handleToggleOnline = async () => {
-    if (!driverId || !driverProfile) return;
-    const newStatus = isOnline ? "offline" : "online";
-    setIsOnline(!isOnline);
-    await updateStatusMutation.mutateAsync({ id: driverId, status: newStatus as any });
+    if (!driverId || !driverProfile || isBusy || activeLoading || activeError || updateStatusMutation.isPending) return;
+    setActionError(null);
+    try {
+      const updated = await updateStatusMutation.mutateAsync({ id: driverId, status: isOnline ? "offline" : "online" });
+      utils.driver.getById.setData({ id: driverId }, updated);
+      void utils.driver.getById.invalidate({ id: driverId });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "No se pudo actualizar tu disponibilidad.");
+    }
   };
 
-  const totalDeliveries = earnings?.length || 0;
+  const totalDeliveries = earnings?.filter((entry) => entry.type === "delivery_fee").length || 0;
 
   return (
     <div className="mobile-container bg-gray-50 min-h-screen pb-20">
@@ -140,20 +141,23 @@ export default function DriverHome() {
           <div>
             <h1 className="text-xl font-bold text-white">Pedidos disponibles</h1>
             <p className="text-white/70 text-sm mt-0.5">
-              {isOnline ? (
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 bg-green-300 rounded-full animate-pulse" />
-                  En linea
-                </span>
-              ) : (
-                "Desconectado"
-              )}
+              {profileLoading ? "Consultando disponibilidad…" : isBusy ? "En reparto" :
+                profileError || !driverProfile ? "Disponibilidad no verificada" : isOnline ? (
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 bg-green-300 rounded-full animate-pulse" />
+                    En línea
+                  </span>
+                ) : "Desconectado"}
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={handleToggleOnline}
-              className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center"
+              aria-label={isOnline ? "Desconectarme" : "Conectarme"}
+              title={isBusy ? "Finalizá el pedido activo primero" : isOnline ? "Desconectarme" : "Conectarme"}
+              disabled={isBusy || !driverProfile || activeLoading || activeError || updateStatusMutation.isPending}
+              className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center disabled:opacity-50"
             >
               <Settings className="w-5 h-5 text-white" />
             </button>
@@ -183,21 +187,57 @@ export default function DriverHome() {
         </div>
       </div>
 
+      {actionError && <p role="alert" className="mx-4 mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{actionError}</p>}
+      <section aria-label="Pedidos activos" className="px-4 mt-4 space-y-2">
+        {activeError && (
+          <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            No se pudieron cargar tus pedidos activos.{" "}
+            <button type="button" className="font-semibold underline" onClick={() => void refetchActive()}>Reintentar</button>
+          </p>
+        )}
+        {activeOrders?.map((order) => (
+          <article key={order.id} className="rounded-xl border border-emerald-200 bg-white p-4">
+            <h2 className="font-semibold text-gray-900">Pedido activo #{order.id}</h2>
+            <p className="mt-1 text-sm text-gray-600">{order.deliveryAddress}</p>
+            <button
+              type="button"
+              onClick={() => navigate(`/driver/order/${order.id}`)}
+              className="mt-3 min-h-10 rounded-lg bg-[#2E7D32] px-4 font-semibold text-white"
+            >
+              Continuar pedido
+            </button>
+          </article>
+        ))}
+      </section>
+
       {/* Available Orders */}
       <div className="px-4 mt-4">
         <h2 className="text-base font-semibold text-gray-800 mb-3">Cerca de ti</h2>
-        {isLoading ? (
+        {!canTakeOrders ? (
+          <p className="rounded-xl bg-white p-4 text-sm text-gray-600">
+            {activeLoading || profileLoading ? "Comprobando tus pedidos…" : isBusy ? "Terminá el pedido activo para recibir nuevas ofertas." :
+              profileError || activeError || !driverProfile ? "No pudimos comprobar si podés recibir pedidos." :
+                "Conectate para ver los pedidos disponibles."}
+          </p>
+        ) : isLoading ? (
           <div className="flex justify-center py-8">
             <Loader2 className="w-6 h-6 animate-spin text-[#2E7D32]" />
           </div>
+        ) : offersError ? (
+          <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            No se pudieron cargar las ofertas.{" "}
+            <button type="button" className="font-semibold underline" onClick={() => void refetchOffers()}>Reintentar</button>
+          </p>
         ) : (
           <div className="space-y-3">
             {availableOrders && availableOrders.length > 0 ? (
-              availableOrders.map((order: any) => {
-                const distanceKm = order.lat && order.lng && driverProfile?.currentLat && driverProfile?.currentLng
-                  ? getDistance(parseFloat(driverProfile.currentLat), parseFloat(driverProfile.currentLng), parseFloat(order.lat), parseFloat(order.lng))
-                  : 2.5;
-                const earning = parseFloat(order.deliveryFee || "2.50");
+              (availableOrders as DriverOffer[]).map((order) => {
+                const coordinates = [driverProfile?.currentLat, driverProfile?.currentLng, order.lat, order.lng]
+                  .map((value) => value == null || value === "" ? NaN : Number(value));
+                const distanceKm = coordinates.every(Number.isFinite)
+                  ? getDistance(coordinates[0], coordinates[1], coordinates[2], coordinates[3])
+                  : null;
+                const deliveryFee = Number.parseFloat(order.deliveryFee ?? "");
                 return (
                   <div
                     key={order.id}
@@ -208,15 +248,12 @@ export default function DriverHome() {
                         <h3 className="font-medium text-gray-800">{order.commerceName || `Pedido #${order.id}`}</h3>
                         <div className="flex items-center gap-1 mt-0.5 text-xs text-gray-500">
                           <MapPin className="w-3 h-3" />
-                          <span>{distanceKm.toFixed(1)} km</span>
-                          <span className="mx-1">|</span>
-                          <Clock className="w-3 h-3" />
-                          <span>~{Math.ceil(distanceKm * 3)} min</span>
+                          <span>{distanceKm === null ? "Distancia no disponible" : `${distanceKm.toFixed(1)} km en línea recta`}</span>
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-bold text-[#2E7D32]">${earning.toFixed(2)}</p>
-                        <p className="text-xs text-gray-400">ganancia</p>
+                        <p className="text-sm font-bold text-[#2E7D32]">{Number.isFinite(deliveryFee) ? `$${deliveryFee.toFixed(2)}` : "—"}</p>
+                        <p className="text-xs text-gray-400">tarifa de envío</p>
                       </div>
                     </div>
 
@@ -235,7 +272,7 @@ export default function DriverHome() {
 
                     <div className="flex items-center justify-between pt-2 border-t border-gray-100">
                       <span className="text-xs text-gray-500">
-                        {order.items?.length || 1} items | Total: ${order.total} | {order.paymentMethod === "cash" ? "Efectivo"
+                        Total: ${order.total} | {order.paymentMethod === "cash" ? "Efectivo"
                           : order.transferRecipient === "driver" ? "Transferencia al repartidor"
                             : "Transferencia a la administración"}
                       </span>

@@ -14,15 +14,10 @@ import {
 import { trpc } from "@/providers/trpc";
 import { useOrderEvents } from "@/hooks/useOrderEvents";
 import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import { useDeliveryMap } from "@/hooks/useDeliveryMap";
+import { escapeMapLabel, mapCoordinates } from "@/lib/mapCoordinates";
+import MapTileWarning from "@/components/MapTileWarning";
 import ChatBubble from "@/components/ChatBubble";
-
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
-  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
-});
 
 if (typeof document !== "undefined") {
   const style = document.createElement("style");
@@ -40,8 +35,8 @@ export default function DriverOrder() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [driverId, setDriverId] = useState<number | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const [destCoords, setDestCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const { map, containerRef, tileState, retryTiles } = useDeliveryMap();
+  const fitted = useRef<{ map: L.Map; key: string } | null>(null);
 
   useEffect(() => {
     const session = localStorage.getItem("driver_user");
@@ -79,25 +74,6 @@ export default function DriverOrder() {
   const allCommerceIds: number[] = order?.items ? [...new Set(order.items.map((i: any) => i.commerceId as number))] : [];
   const pickedUpCommerceIds: number[] = (order as any)?.pickedUpCommerceIds || [];
   const allPickedUp = allCommerceIds.length > 0 && allCommerceIds.every((id) => pickedUpCommerceIds.includes(id));
-
-  // Per-commerce status from order.commerces (includes status field: preparing | ready_for_pickup | picked_up)
-  const getCommerceStatus = (commerce: any) => commerce?.status || "preparing";
-
-  // Geocode delivery address
-  useEffect(() => {
-    if (!order?.deliveryAddress || destCoords) return;
-    const q = encodeURIComponent(order.deliveryAddress);
-    fetch(`https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1&accept-language=es`, {
-      headers: { "User-Agent": "YALlega-App/1.0" },
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.length > 0) {
-          setDestCoords({ lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) });
-        }
-      })
-      .catch(() => {});
-  }, [order?.deliveryAddress]);
 
   const getCurrentStep = (status: string) => {
     if (status === "ready_for_pickup") return 0;
@@ -157,115 +133,100 @@ export default function DriverOrder() {
   }, [delivered, navigate]);
 
   const openRoute = () => {
-    const address = encodeURIComponent(order?.deliveryAddress || "");
-    window.open(`https://www.google.com/maps/dir/?api=1&destination=${address}`, "_blank");
+    const point = mapCoordinates(order?.deliveryLat, order?.deliveryLng);
+    const destination = point ? `${point.lat},${point.lng}` : order?.deliveryAddress;
+    if (destination) window.open(
+      `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`,
+      "_blank", "noopener,noreferrer",
+    );
   };
 
-  // Initialize map
   useEffect(() => {
-    if (!order || mapRef.current) return;
+    if (!map || !order) return;
 
-    const mapContainer = document.getElementById("driver-map");
-    if (!mapContainer || !mapContainer.offsetWidth) return;
+    const markers = L.layerGroup().addTo(map);
+    const bounds = L.latLngBounds([]);
+    const destCoords = mapCoordinates(order.deliveryLat, order.deliveryLng);
+    const picked = order.pickedUpCommerceIds ?? [];
 
-    const newMap = L.map(mapContainer, {
-      zoomControl: false,
-      attributionControl: false,
-    }).setView([-33.45, -70.65], 13);
-
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-      maxZoom: 19,
-    }).addTo(newMap);
-
-    newMap.whenReady(() => {
-      const markers: L.Marker[] = [];
-      const bounds = L.latLngBounds([]);
-
-      // All commerce markers
-      const commerceCoords: [number, number][] = [];
-      if (order.commerces) {
-        for (const c of order.commerces) {
-          if (c.lat && c.lng) {
-            const lat = parseFloat(c.lat);
-            const lng = parseFloat(c.lng);
-            const isPicked = pickedUpCommerceIds.includes(c.id);
-            const cStatus = getCommerceStatus(c);
-            const isReady = cStatus === "ready_for_pickup";
-            commerceCoords.push([lat, lng]);
-            const marker = L.marker([lat, lng], {
-              icon: L.divIcon({
-                className: "",
-                html: `<div style="display:flex;flex-direction:column;align-items:center;">
-                  <div style="width:36px;height:36px;background:${isPicked ? "linear-gradient(135deg,#43A047,#2E7D32)" : isReady ? "linear-gradient(135deg,#2E7D32,#1B5E20)" : "linear-gradient(135deg,#9E9E9E,#757575)"};border:3px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
-                    ${isPicked ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : isReady ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/></svg>'}
-                  </div>
-                  <div style="margin-top:2px;background:${isPicked ? "#43A047" : isReady ? "#2E7D32" : "#9E9E9E"};color:white;font-size:7px;font-weight:700;padding:1px 6px;border-radius:4px;border:1px solid white;white-space:nowrap;">${c.name || "Comercio"}</div>
-                </div>`,
-              }),
-            }).addTo(newMap);
-            markers.push(marker);
-            bounds.extend([lat, lng]);
-          }
+    // All commerce markers
+    const commerceCoords: [number, number][] = [];
+    if (order.commerces) {
+      for (const c of order.commerces) {
+        const point = mapCoordinates(c.lat, c.lng);
+        if (point) {
+          const { lat, lng } = point;
+          const isPicked = picked.includes(c.id);
+          const cStatus = c.status;
+          const isReady = cStatus === "ready_for_pickup";
+          commerceCoords.push([lat, lng]);
+          L.marker([lat, lng], {
+            icon: L.divIcon({
+              className: "",
+              html: `<div style="display:flex;flex-direction:column;align-items:center;">
+                <div style="width:36px;height:36px;background:${isPicked ? "linear-gradient(135deg,#43A047,#2E7D32)" : isReady ? "linear-gradient(135deg,#2E7D32,#1B5E20)" : "linear-gradient(135deg,#9E9E9E,#757575)"};border:3px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
+                  ${isPicked ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : isReady ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/></svg>'}
+                </div>
+                <div style="margin-top:2px;background:${isPicked ? "#43A047" : isReady ? "#2E7D32" : "#9E9E9E"};color:white;font-size:7px;font-weight:700;padding:1px 6px;border-radius:4px;border:1px solid white;white-space:nowrap;">${escapeMapLabel(c.name || "Comercio")}</div>
+              </div>`,
+            }),
+          }).addTo(markers);
+          bounds.extend([lat, lng]);
         }
       }
+    }
 
-      // Driver marker
-      if (order.driver?.currentLat && order.driver?.currentLng) {
-        const lat = parseFloat(order.driver.currentLat);
-        const lng = parseFloat(order.driver.currentLng);
-        const marker = L.marker([lat, lng], {
-          icon: L.divIcon({
-            className: "",
-            html: `<div style="width:36px;height:36px;background:linear-gradient(135deg,#1565C0,#0D47A1);border:3px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 12px rgba(21,101,192,0.4);animation:driverPulse 2s infinite;">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M5 18a2 2 0 1 0 4 0a2 2 0 0 0-4 0"/><path d="M15 18a2 2 0 1 0 4 0a2 2 0 0 0-4 0"/><path d="M5 18H3V6a1 1 0 0 1 1-1h10l3 5h2a3 3 0 0 1 3 3v5h-2"/><path d="M9 18h6"/></svg>
-            </div>`,
-          }),
-        }).addTo(newMap);
-        markers.push(marker);
-        bounds.extend([lat, lng]);
-      }
+    // Driver marker
+    const courier = order.status === "delivered" || order.status === "cancelled"
+      ? null : mapCoordinates(order.driver?.currentLat, order.driver?.currentLng);
+    if (courier) {
+      const { lat, lng } = courier;
+      L.marker([lat, lng], {
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="width:36px;height:36px;background:linear-gradient(135deg,#1565C0,#0D47A1);border:3px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 12px rgba(21,101,192,0.4);animation:driverPulse 2s infinite;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M5 18a2 2 0 1 0 4 0a2 2 0 0 0-4 0"/><path d="M15 18a2 2 0 1 0 4 0a2 2 0 0 0-4 0"/><path d="M5 18H3V6a1 1 0 0 1 1-1h10l3 5h2a3 3 0 0 1 3 3v5h-2"/><path d="M9 18h6"/></svg>
+          </div>`,
+        }),
+      }).addTo(markers);
+      bounds.extend([lat, lng]);
+    }
 
-      // Destination marker
-      if (destCoords) {
-        const marker = L.marker([destCoords.lat, destCoords.lng], {
-          icon: L.divIcon({
-            className: "",
-            html: `<div style="display:flex;flex-direction:column;align-items:center;">
-              <div style="width:36px;height:36px;background:linear-gradient(135deg,#E53935,#C62828);border:3px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-              </div>
-              <div style="margin-top:2px;background:#E53935;color:white;font-size:7px;font-weight:700;padding:1px 6px;border-radius:4px;border:1px solid white;white-space:nowrap;">Cliente</div>
-            </div>`,
-          }),
-        }).addTo(newMap);
-        markers.push(marker);
-        bounds.extend([destCoords.lat, destCoords.lng]);
-      }
+    // Destination marker
+    if (destCoords) {
+      L.marker([destCoords.lat, destCoords.lng], {
+        icon: L.divIcon({
+          className: "",
+          html: `<div style="display:flex;flex-direction:column;align-items:center;">
+            <div style="width:36px;height:36px;background:linear-gradient(135deg,#E53935,#C62828);border:3px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.2);">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+            </div>
+            <div style="margin-top:2px;background:#E53935;color:white;font-size:7px;font-weight:700;padding:1px 6px;border-radius:4px;border:1px solid white;white-space:nowrap;">Cliente</div>
+          </div>`,
+        }),
+      }).addTo(markers);
+      bounds.extend([destCoords.lat, destCoords.lng]);
+    }
 
-      // Route polyline: through all commerces then to destination
-      const routePoints: [number, number][] = [];
-      if (commerceCoords.length > 0 && destCoords) {
-        routePoints.push(...commerceCoords, [destCoords.lat, destCoords.lng]);
-        L.polyline(routePoints, {
-          color: "#1565C0",
-          weight: 2.5,
-          opacity: 0.5,
-          dashArray: "8,8",
-        }).addTo(newMap);
-      }
+    // Route polyline: through all commerces then to destination
+    const routePoints: [number, number][] = [];
+    if (commerceCoords.length > 0 && destCoords) {
+      routePoints.push(...commerceCoords, [destCoords.lat, destCoords.lng]);
+      L.polyline(routePoints, {
+        color: "#1565C0",
+        weight: 2.5,
+        opacity: 0.5,
+        dashArray: "8,8",
+      }).addTo(markers);
+    }
 
-      if (markers.length > 0) {
-        newMap.fitBounds(bounds.pad(0.3));
-      }
-    });
-
-    mapRef.current = newMap;
-
-    return () => {
-      mapRef.current = null;
-      newMap.remove();
-    };
-  }, [order, destCoords]);
+    const fitKey = JSON.stringify([order.id, commerceCoords, destCoords, Boolean(courier)]);
+    if (bounds.isValid() && (fitted.current?.map !== map || fitted.current?.key !== fitKey)) {
+      fitted.current = { map, key: fitKey };
+      map.fitBounds(bounds, { padding: [35, 35], maxZoom: 15 });
+    }
+    return () => { markers.remove(); };
+  }, [map, order]);
 
   if (isLoading) {
     return (
@@ -297,7 +258,14 @@ export default function DriverOrder() {
       </div>
 
       {/* Map */}
-      <div id="driver-map" className="h-52 mx-4 -mt-3 rounded-xl shadow-lg overflow-hidden" />
+      <div className="relative isolate z-0 h-52 mx-4 -mt-3 overflow-hidden rounded-xl shadow-lg">
+        <div ref={containerRef} aria-label="Mapa del reparto" className="absolute inset-0" />
+        {tileState === "unavailable" && <MapTileWarning onRetry={retryTiles} />}
+      </div>
+
+      {!mapCoordinates(order.deliveryLat, order.deliveryLng) && (
+        <p className="mx-4 mt-2 text-xs text-gray-600">Este pedido no tiene un punto de entrega en el mapa. Puedes abrir la dirección en Navegar.</p>
+      )}
 
       {/* Order Info */}
       <div className="px-4 mt-4">
@@ -363,7 +331,7 @@ export default function DriverOrder() {
             <div className="space-y-2">
               {order.commerces?.map((c: any) => {
                 const picked = pickedUpCommerceIds.includes(c.id);
-                const cStatus = getCommerceStatus(c);
+                const cStatus = c.status;
                 const isReady = cStatus === "ready_for_pickup";
                 const isPreparing = cStatus === "preparing";
                 const statusLabel = isPreparing ? "Preparando" : isReady ? "Listo" : "Recogido";

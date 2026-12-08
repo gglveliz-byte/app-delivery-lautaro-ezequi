@@ -166,7 +166,7 @@ export const driverRouter = createRouter({
         .where(
           and(
             eq(orders.driverId, input.id),
-            inArray(orders.status, ["ready_for_pickup", "picked_up", "on_the_way"])
+            inArray(orders.status, ["driver_assigned", "ready_for_pickup", "picked_up", "on_the_way"])
           )
         )
         .orderBy(desc(orders.createdAt));
@@ -236,9 +236,15 @@ export const driverRouter = createRouter({
         const order = orderResult[0];
         if (!order) throw new Error("Pedido no encontrado");
         if (order.driverId) throw new Error("Pedido ya asignado");
-        if (!["preparing", "ready_for_pickup"].includes(order.status)) {
+        if (order.status !== "ready_for_pickup") {
           throw new Error("Pedido no está disponible para aceptar");
         }
+
+        // Different offers lock different orders. Lock this driver before checking
+        // active assignments so concurrent accepts cannot bypass the limit.
+        const [driver] = await tx.select({ id: drivers.id }).from(drivers)
+          .where(eq(drivers.id, input.driverId)).for("update");
+        if (!driver) throw new TRPCError({ code: "NOT_FOUND", message: "Repartidor no encontrado." });
 
         // Driver must not have any other active order
         const activeOrders = await tx

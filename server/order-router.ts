@@ -6,6 +6,7 @@ import { orders, orderItems, orderStatusHistory, products, drivers, commerces, c
 import type { Order } from "@db/schema";
 import { eq, and, desc, sql, inArray } from "drizzle-orm";
 import { emit } from "./events";
+import { markOrderCommerceReady } from "./order-readiness";
 import { orderForParticipants, newOrderPayment, needsLegacyTransferApproval } from "./order-payment";
 
 export const orderRouter = createRouter({
@@ -20,7 +21,8 @@ export const orderRouter = createRouter({
             quantity: z.number().positive(),
           })
         ).min(1),
-        deliveryAddress: z.string(),
+        deliveryAddress: z.string().trim().min(3).max(500),
+        deliveryLocation: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
         customerPhone: z.string(),
         paymentMethod: z.enum(["cash", "transfer"]),
         notes: z.string().optional(),
@@ -51,6 +53,9 @@ export const orderRouter = createRouter({
         if (product[0].commerceId !== item.commerceId) {
           throw new TRPCError({ code: "BAD_REQUEST", message: "El producto no pertenece a ese comercio." });
         }
+        if (product[0].isAvailable !== "yes") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Un producto del carrito ya no está disponible." });
+        }
         const unitPrice = parseFloat(product[0].price);
         const lineCents = Math.round(unitPrice * item.quantity * 100);
         subtotalCents += lineCents;
@@ -64,8 +69,11 @@ export const orderRouter = createRouter({
         });
       }
 
-      const commissionRows = await db.select({ id: commerces.id, rate: commerces.commissionRate })
+      const commissionRows = await db.select({ id: commerces.id, rate: commerces.commissionRate, status: commerces.status, isOpen: commerces.isOpen })
         .from(commerces).where(inArray(commerces.id, commerceIds));
+      if (commissionRows.length !== commerceIds.length || commissionRows.some((shop) => shop.status !== "active" || shop.isOpen !== "open")) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Uno de los comercios ya no está aceptando pedidos." });
+      }
       const commerceSubtotals = new Map<number, number>();
       for (const item of itemsData) {
         commerceSubtotals.set(item.commerceId, (commerceSubtotals.get(item.commerceId) ?? 0) +
@@ -90,6 +98,8 @@ export const orderRouter = createRouter({
           commission: (commissionCents / 100).toFixed(2),
           total: ((subtotalCents + deliveryFeeCents) / 100).toFixed(2),
           deliveryAddress: input.deliveryAddress,
+          deliveryLat: input.deliveryLocation?.lat.toFixed(8),
+          deliveryLng: input.deliveryLocation?.lng.toFixed(8),
           customerPhone: input.customerPhone,
           notes: input.notes,
         }).returning();
@@ -175,7 +185,11 @@ export const orderRouter = createRouter({
           })
           .from(drivers)
           .where(eq(drivers.id, order[0].driverId));
-        if (driverResult.length > 0) driver = driverResult[0];
+        if (driverResult.length > 0) {
+          const finalStatus = current.status === "delivered" || current.status === "cancelled";
+          const hidePosition = finalStatus && !ctx.admin && !ctx.driver;
+          driver = hidePosition ? { ...driverResult[0], currentLat: null, currentLng: null } : driverResult[0];
+        }
       }
 
       const commerceIds = [...new Set(items.map((i) => i.commerceId))];
@@ -340,76 +354,7 @@ export const orderRouter = createRouter({
       return orderForParticipants(result);
     }),
 
-  markCommerceReady: merchantQuery
-    .input(z.object({ orderId: z.number(), commerceId: z.number() }))
-    .mutation(async ({ input, ctx }) => {
-      const db = getDb();
-
-      const [managed] = await db.select({ id: commerces.id }).from(commerces)
-        .where(and(eq(commerces.id, input.commerceId), eq(commerces.merchantUserId, ctx.merchant!.id)));
-      if (!managed) throw new TRPCError({ code: "FORBIDDEN" });
-      // Verify the commerce owns items in this order
-      const orderItemsResult = await db
-        .select()
-        .from(orderItems)
-        .where(and(eq(orderItems.orderId, input.orderId), eq(orderItems.commerceId, input.commerceId)));
-
-      if (orderItemsResult.length === 0) {
-        throw new Error("Este comercio no tiene items en este pedido");
-      }
-
-      // Update the commerce status to ready_for_pickup
-      const result = await db.transaction(async (tx) => {
-        const [order] = await tx.select().from(orders).where(eq(orders.id, input.orderId)).for("update");
-        if (!order || !["received", "accepted", "preparing", "ready_for_pickup"].includes(order.status)) {
-          throw new TRPCError({ code: "FORBIDDEN", message: "El pedido no está en preparación." });
-        }
-        await tx
-          .update(orderCommerceStatus)
-          .set({ status: "ready_for_pickup", updatedAt: new Date() })
-          .where(and(eq(orderCommerceStatus.orderId, input.orderId), eq(orderCommerceStatus.commerceId, input.commerceId)));
-
-        // Check if all commerces for this order are ready
-        const allStatuses = await tx
-          .select()
-          .from(orderCommerceStatus)
-          .where(eq(orderCommerceStatus.orderId, input.orderId));
-
-        const allReady = allStatuses.every(s => s.status === "ready_for_pickup");
-
-        if (allReady) {
-          // Update order status to ready_for_pickup
-          await tx
-            .update(orders)
-            .set({ status: "ready_for_pickup", updatedAt: new Date() })
-            .where(eq(orders.id, input.orderId));
-
-          await tx.insert(orderStatusHistory).values({
-            orderId: input.orderId,
-            status: "ready_for_pickup",
-            notes: "Todos los comercios listos para retirar",
-          });
-        }
-
-        return { allReady };
-      });
-
-      if (result.allReady) {
-        // Notify online drivers
-        const onlineDrivers = await db.select({ id: drivers.id }).from(drivers).where(eq(drivers.status, "online"));
-        onlineDrivers.forEach((driver) => {
-          emit(`driver:${driver.id}`, { type: "new_available", orderId: input.orderId });
-        });
-
-        emit(`order:${input.orderId}`, { type: "status_update", status: "ready_for_pickup" });
-      }
-
-      // Emit commerce ready event
-      emit(`commerce:${input.commerceId}`, { type: "commerce_ready", orderId: input.orderId });
-      emit(`order:${input.orderId}`, { type: "commerce_ready", commerceId: input.commerceId });
-
-      return result;
-    }),
+  markCommerceReady: markOrderCommerceReady,
 
   getCommerceOrders: merchantQuery
     .input(z.object({ commerceId: z.number() }))
@@ -438,7 +383,7 @@ export const orderRouter = createRouter({
 
       for (const oid of orderIds) {
         const order = await db.select().from(orders).where(eq(orders.id, oid));
-        if (order.length > 0 && order[0].status !== "pending_payment") {
+        if (order.length > 0 && !["pending_payment", "payment_rejected"].includes(order[0].status)) {
           const orderItemsForOrder = items.filter(i => i.orderId === oid);
           const commerceTotal = orderItemsForOrder.reduce((sum, i) => sum + parseFloat(i.total), 0);
           const commerceCommission = (commerceTotal * commissionRate / 100).toFixed(2);
@@ -452,11 +397,13 @@ export const orderRouter = createRouter({
           }
           // Find this commerce's status for this order
           const myCommerceStatus = commerceStatuses.find(cs => cs.orderId === oid && cs.commerceId === input.commerceId);
+          const { deliveryLat: _lat, deliveryLng: _lng, ...merchantOrder } = order[0];
           result.push({ 
-            ...order[0], 
+            ...merchantOrder,
             items: orderItemsForOrder, 
             customerName, 
-            myCommerceStatus: myCommerceStatus?.status || "preparing",
+            myCommerceStatus: order[0].status === "received"
+              ? "received" : myCommerceStatus?.status || "preparing",
             total: commerceTotal.toFixed(2),
             commerceCommission
           });

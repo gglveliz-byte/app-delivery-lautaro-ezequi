@@ -7,57 +7,63 @@ import {
 } from "lucide-react";
 import {
   useMerchantCommerceId,
-  useCommerceOrders,
   useUpdateOrderStatus,
   useMarkCommerceReady,
 } from "@/hooks/useDeliveryData";
 import { useCommerceEvents } from "@/hooks/useOrderEvents";
 import { trpc } from "@/providers/trpc";
 import CommerceLayout from "@/components/CommerceLayout";
+import { commerceOrderStatus } from "@/lib/commerceOrderStatus";
 
 export default function CommerceOrders() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [expandedOrder, setExpandedOrder] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<{ orderId: number; message: string } | null>(null);
 
   const { commerceId } = useMerchantCommerceId();
   const updateOrderStatus = useUpdateOrderStatus(commerceId || undefined);
   const markCommerceReady = useMarkCommerceReady(commerceId || undefined);
-  const { data: rawOrders = [], loading } = useCommerceOrders(commerceId || 0);
+  const { data: rawOrders, isLoading: loading, isError: ordersError, refetch } =
+    trpc.order.getCommerceOrders.useQuery({ commerceId: commerceId || 0 }, { enabled: !!commerceId, refetchInterval: 5000 });
 
-  const orders = useMemo(() => {
-    return (rawOrders || []).map((o: any) => {
-      if (o.status === "delivered" || o.status === "cancelled") {
-        return { ...o, myCommerceStatus: o.status };
-      }
-      return o;
-    });
-  }, [rawOrders]);
+  const orders = useMemo(() => (rawOrders || []).map((order) => ({
+    ...order,
+    displayStatus: commerceOrderStatus(order.status, order.myCommerceStatus),
+  })), [rawOrders]);
 
   const commerceUtils = trpc.useUtils();
   useCommerceEvents(commerceId || undefined, commerceUtils);
 
   const handleMarkReady = async (orderId: number) => {
+    if (!commerceId || markCommerceReady.isPending || updateOrderStatus.isPending) return;
+    setActionError(null);
     try {
-      await markCommerceReady.mutateAsync({ orderId, commerceId: commerceId! });
-    } catch (err) {
-      console.error(err);
+      await markCommerceReady.mutateAsync({ orderId, commerceId });
+    } catch {
+      setActionError({ orderId, message: "No se pudo marcar como listo. Volvé a intentarlo." });
+    } finally {
+      void refetch();
     }
   };
 
   const handleStatusUpdate = async (orderId: number, status: string) => {
+    if (updateOrderStatus.isPending || markCommerceReady.isPending) return;
+    setActionError(null);
     try {
       await updateOrderStatus.mutateAsync({ id: orderId, status });
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setActionError({ orderId, message: "No se pudo actualizar el pedido. Volvé a intentarlo." });
+    } finally {
+      void refetch();
     }
   };
 
   // Filter & Search logic
   const filteredOrders = useMemo(() => {
-    return orders.filter((o: any) => {
-      const currentStatus = o.myCommerceStatus || o.status;
+    return orders.filter((o) => {
+      const currentStatus = o.displayStatus;
       const matchesFilter = filter === "all" || currentStatus === filter;
       const matchesSearch =
         search.trim() === "" ||
@@ -79,8 +85,8 @@ export default function CommerceOrders() {
       delivered: 0,
       cancelled: 0,
     };
-    orders.forEach((o: any) => {
-      const st = o.myCommerceStatus || o.status;
+    orders.forEach((o) => {
+      const st = o.displayStatus;
       if (res[st] !== undefined) res[st]++;
     });
     return res;
@@ -192,8 +198,15 @@ export default function CommerceOrders() {
           </div>
         )}
 
+        {ordersError && (
+          <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            No se pudieron cargar los pedidos.{" "}
+            <button type="button" onClick={() => void refetch()} className="font-semibold underline">Reintentar</button>
+          </p>
+        )}
+
         {/* Empty state */}
-        {!loading && filteredOrders.length === 0 && (
+        {!loading && !ordersError && filteredOrders.length === 0 && (
           <div className="bg-white rounded-2xl border border-slate-200/80 p-8 text-center shadow-2xs">
             <ShoppingBag className="w-12 h-12 text-slate-300 mx-auto mb-2" />
             <h3 className="text-sm font-bold text-slate-700">Sin pedidos</h3>
@@ -208,8 +221,8 @@ export default function CommerceOrders() {
         {/* Orders List */}
         {!loading && (
           <div className="space-y-2.5 min-[360px]:space-y-3">
-            {filteredOrders.map((order: any) => {
-              const currentStatus = order.myCommerceStatus || order.status;
+            {filteredOrders.map((order) => {
+              const currentStatus = order.displayStatus;
               const isExpanded = expandedOrder === order.id;
               const cleanPhone = (order.customerPhone || "").replace(/\D/g, "");
 
@@ -234,9 +247,9 @@ export default function CommerceOrders() {
 
                     <div className="text-right flex-shrink-0">
                       <span className="text-sm min-[360px]:text-base font-black text-emerald-700">
-                        ${parseFloat(order.total || 0).toFixed(2)}
+                        ${parseFloat(order.total || "0").toFixed(2)}
                       </span>
-                      <p className="text-[9px] text-slate-400 font-medium">Total con envío</p>
+                      <p className="text-[9px] text-slate-400 font-medium">Importe de este comercio</p>
                     </div>
                   </div>
 
@@ -289,14 +302,14 @@ export default function CommerceOrders() {
 
                     {isExpanded && order.items && (
                       <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-1.5 text-xs">
-                        {order.items.map((item: any, i: number) => (
+                        {order.items.map((item, i) => (
                           <div key={i} className="flex items-center justify-between text-slate-700">
                             <span className="truncate pr-2">
                               <span className="font-bold text-emerald-700">{item.quantity}x</span>{" "}
                               {item.productName}
                             </span>
                             <span className="font-semibold text-slate-800 flex-shrink-0">
-                              ${parseFloat(item.unitPrice || 0).toFixed(2)}
+                              ${Number(item.unitPrice || 0).toFixed(2)}
                             </span>
                           </div>
                         ))}
@@ -313,11 +326,18 @@ export default function CommerceOrders() {
 
                   {/* Action Buttons depending on status */}
                   <div className="mt-3 pt-2.5 border-t border-slate-100">
+                    {actionError?.orderId === order.id && (
+                      <p role="alert" className="mb-2 flex items-center gap-1 text-sm text-red-700">
+                        <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+                        {actionError.message}
+                      </p>
+                    )}
                     {currentStatus === "received" && (
                       <div className="flex gap-2">
                         <button
                           type="button"
                           onClick={() => handleStatusUpdate(order.id, "preparing")}
+                          disabled={updateOrderStatus.isPending || markCommerceReady.isPending}
                           className="flex-1 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm shadow-indigo-600/25 active:scale-95 transition-all"
                         >
                           <CheckCircle className="w-3.5 h-3.5" />
@@ -326,6 +346,7 @@ export default function CommerceOrders() {
                         <button
                           type="button"
                           onClick={() => handleStatusUpdate(order.id, "cancelled")}
+                          disabled={updateOrderStatus.isPending || markCommerceReady.isPending}
                           className="h-9 px-3 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold active:scale-95 transition-all"
                         >
                           Rechazar
@@ -337,7 +358,7 @@ export default function CommerceOrders() {
                       <button
                         type="button"
                         onClick={() => handleMarkReady(order.id)}
-                        disabled={markCommerceReady.isPending}
+                        disabled={markCommerceReady.isPending || updateOrderStatus.isPending}
                         className="w-full h-9 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm shadow-purple-600/25 active:scale-95 transition-all disabled:opacity-50"
                       >
                         {markCommerceReady.isPending ? (

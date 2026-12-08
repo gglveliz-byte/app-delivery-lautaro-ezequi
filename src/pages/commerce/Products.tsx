@@ -1,8 +1,8 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router";
 import {
-  ArrowLeft, Plus, Search, Pencil, Trash2, Star, Sparkles,
-  Package, CheckCircle2, XCircle
+  ArrowLeft, Plus, Search, Pencil, Trash2, Star,
+  Package
 } from "lucide-react";
 import {
   useCreateProduct,

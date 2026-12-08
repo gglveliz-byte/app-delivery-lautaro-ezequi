@@ -10,12 +10,12 @@ type GuardRole = "customer" | "admin" | "merchant" | "driver"
 
 export default function SessionGuard({ role, children }: { role: GuardRole; children: ReactNode }) {
   const navigate = useNavigate()
-  const { isAuthenticated } = useCustomerSession()
+  const { isAuthenticated, checkingSession } = useCustomerSession()
   const [checking, setChecking] = useState(true)
   const redirected = useRef(false)
 
   // Registrar notificaciones push nativas si el usuario está autenticado
-  usePushNotifications(role, !checking)
+  usePushNotifications(role, !checking && (role !== "customer" || isAuthenticated))
 
   const redirectOut = useCallback(() => {
     if (redirected.current) return
@@ -47,10 +47,8 @@ export default function SessionGuard({ role, children }: { role: GuardRole; chil
         setChecking(false)
         return
       }
-      const timer = setTimeout(() => {
-        setChecking(false)
-      }, 3000)
-      return () => clearTimeout(timer)
+      if (!checkingSession) redirectOut()
+      return
     }
 
     // For non-customer roles: verify with backend
@@ -71,13 +69,13 @@ export default function SessionGuard({ role, children }: { role: GuardRole; chil
     }
     verify()
     return () => { cancelled = true }
-  }, [role, isAuthenticated, redirectOut])
+  }, [role, isAuthenticated, checkingSession, redirectOut])
 
   useEffect(() => {
     if (role === "customer" && isAuthenticated) setChecking(false)
   }, [role, isAuthenticated])
 
-  if (checking) {
+  if (checking || (role === "customer" && !isAuthenticated)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-[#2E7D32]" />

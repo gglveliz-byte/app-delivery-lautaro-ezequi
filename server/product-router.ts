@@ -79,7 +79,7 @@ export const productRouter = createRouter({
       }
       const db = getDb();
       try {
-        const commerce = await db.select({ id: commerces.id }).from(commerces).where(eq(commerces.id, input.commerceId));
+        const commerce = await db.select({ id: commerces.id }).from(commerces).where(and(eq(commerces.id, input.commerceId), eq(commerces.merchantUserId, ctx.merchant.id)));
         if (!commerce.length) throw new TRPCError({ code: "NOT_FOUND", message: "Comercio no encontrado" });
         const result = await db.insert(products).values(input).returning();
 
@@ -112,12 +112,14 @@ export const productRouter = createRouter({
         unitType: z.enum(["unit", "kg"]).optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const db = getDb();
       const { id, ...data } = input;
 
       try {
-        const existing = await db.select({ id: products.id, commerceId: products.commerceId }).from(products).where(eq(products.id, id));
+        const existing = await db.select({ id: products.id, commerceId: products.commerceId })
+          .from(products).innerJoin(commerces, eq(commerces.id, products.commerceId))
+          .where(and(eq(products.id, id), eq(commerces.merchantUserId, ctx.merchant.id)));
         if (!existing.length) throw new TRPCError({ code: "NOT_FOUND", message: "Producto no encontrado" });
         const commerceId = existing[0].commerceId;
 
@@ -148,10 +150,12 @@ export const productRouter = createRouter({
 
   delete: merchantQuery
     .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const db = getDb();
       try {
-        const existing = await db.select({ id: products.id, commerceId: products.commerceId }).from(products).where(eq(products.id, input.id));
+        const existing = await db.select({ id: products.id, commerceId: products.commerceId })
+          .from(products).innerJoin(commerces, eq(commerces.id, products.commerceId))
+          .where(and(eq(products.id, input.id), eq(commerces.merchantUserId, ctx.merchant.id)));
         if (!existing.length) throw new TRPCError({ code: "NOT_FOUND", message: "Producto no encontrado" });
         const commerceId = existing[0].commerceId;
 

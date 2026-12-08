@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { ArrowLeft, UserX, AlertTriangle, CheckCircle2, ShieldCheck, Lock } from "lucide-react";
+import { ArrowLeft, AlertTriangle, CheckCircle2, ShieldCheck, Lock } from "lucide-react";
 
 export default function DeleteAccount() {
   const navigate = useNavigate();

@@ -38,6 +38,8 @@ describe("pago de pedidos", () => {
       driverSettled: false,
       paymentReceipt: "sensitive",
       deliveryAddress: "Test 123",
+      deliveryLat: null,
+      deliveryLng: null,
       customerPhone: null,
       notes: null,
       createdAt: new Date(0),

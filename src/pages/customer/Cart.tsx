@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useNavigate } from "react-router";
 import {
   ArrowLeft,
@@ -16,7 +16,6 @@ import {
 import { useCart } from "@/hooks/useCart";
 import { useCustomerSession } from "@/hooks/useCustomerSession";
 import { useCreateOrder, usePublicSettings, useCommerces } from "@/hooks/useDeliveryData";
-import { getAddressFromCoords } from "@/lib/locationUtils";
 
 export default function Cart() {
   const navigate = useNavigate();
@@ -32,7 +31,11 @@ export default function Cart() {
   const [addressMode, setAddressMode] = useState<"profile" | "custom" | "current">("profile");
   const [customAddress, setCustomAddress] = useState("");
   const [geoLoading, setGeoLoading] = useState(false);
-  const [currentAddress, setCurrentAddress] = useState("");
+  const [deliveryLocation, setDeliveryLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationNote, setLocationNote] = useState("");
+  const [locationError, setLocationError] = useState("");
+  const [orderError, setOrderError] = useState("");
+  const submitting = useRef(false);
 
   const settings = usePublicSettings();
   const { data: commerces, loading: loadingCommerces } = useCommerces();
@@ -52,21 +55,26 @@ export default function Cart() {
 
   const getDeliveryAddress = () => {
     if (addressMode === "custom") return customAddress;
-    if (addressMode === "current") return currentAddress;
+    if (addressMode === "current") return deliveryLocation ? locationNote.trim() || "Ubicación compartida mediante GPS" : "";
     return customer?.address || "";
   };
 
   const handleGetLocation = async () => {
-    if (!navigator.geolocation) return;
+    setLocationError("");
+    if (!navigator.geolocation || !window.isSecureContext) {
+      setLocationError("No se puede usar el GPS aquí. Elegí o escribí una dirección.");
+      return;
+    }
     setGeoLoading(true);
     try {
       const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 })
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 12000, maximumAge: 30000, enableHighAccuracy: true })
       );
-      const addr = await getAddressFromCoords(pos.coords.latitude, pos.coords.longitude);
-      setCurrentAddress(addr);
+      setDeliveryLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       setAddressMode("current");
-    } catch {} finally {
+    } catch {
+      setLocationError("No se pudo obtener tu ubicación. Revisá el permiso o escribí la dirección.");
+    } finally {
       setGeoLoading(false);
     }
   };
@@ -76,17 +84,19 @@ export default function Cart() {
       navigate("/register");
       return;
     }
+    setOrderError("");
     setShowAddressModal(true);
   };
 
   const confirmOrder = async () => {
-    if (!customer) return;
+    if (submitting.current || !customer || invalidItems.length) return;
     if (items.length === 0) return;
 
     const deliveryAddress = getDeliveryAddress();
     if (!deliveryAddress.trim()) return;
 
-    setShowAddressModal(false);
+    submitting.current = true;
+    setOrderError("");
     setLoading(true);
     try {
       const result: any = await createOrderMutation.mutateAsync({
@@ -97,17 +107,20 @@ export default function Cart() {
           quantity: i.quantity,
         })),
         deliveryAddress,
+        ...(addressMode === "current" && deliveryLocation ? { deliveryLocation } : {}),
         customerPhone: customer.phone,
         paymentMethod,
       });
       if (result.success) {
         setOrderId(result.order.id);
+        setShowAddressModal(false);
         setOrderPlaced(true);
         clearCart();
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setOrderError("No se pudo confirmar el pedido. Revisá que el comercio siga abierto y los productos sigan disponibles.");
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -356,10 +369,17 @@ export default function Cart() {
                     {geoLoading ? "Obteniendo..." : "Ubicación actual"}
                   </p>
                   <p className="text-xs text-gray-500 truncate">
-                    {currentAddress || "Usá tu ubicación en tiempo real"}
+                    {deliveryLocation ? "Ubicación capturada para este pedido" : "Compartí el punto de entrega con el repartidor"}
                   </p>
                 </div>
               </button>
+              {locationError && <p role="alert" className="text-sm text-red-700">{locationError}</p>}
+              {addressMode === "current" && deliveryLocation && (
+                <label className="block text-xs text-gray-700">
+                  Dirección o referencia (opcional)
+                  <input type="text" maxLength={500} value={locationNote} onChange={(e) => setLocationNote(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="Ej. portón azul, timbre 2" />
+                </label>
+              )}
             </div>
 
             <div className="flex items-center gap-2 mt-4 p-3 bg-gray-50 rounded-xl text-sm text-gray-600">
@@ -376,6 +396,7 @@ export default function Cart() {
               </div>
             )}
 
+            {orderError && <p role="alert" className="mt-3 text-sm text-red-700">{orderError}</p>}
             <button
               onClick={confirmOrder}
               disabled={loading || !getDeliveryAddress().trim()}

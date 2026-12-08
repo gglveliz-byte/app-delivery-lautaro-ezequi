@@ -166,6 +166,8 @@ export function useDriverEvents(
         utils.driver.commissionBalance.invalidate();
         utils.order.getAvailableForDriver.invalidate();
         utils.driver.getOrderHistory.invalidate({ id: driverId });
+        utils.driver.getActiveOrders.invalidate({ id: driverId });
+        utils.driver.getById.invalidate({ id: driverId });
         queryClient.invalidateQueries({ queryKey: ["order.getAvailableForDriver"] });
         queryClient.invalidateQueries({ queryKey: ["driver.getOrderHistory", driverId] });
       }

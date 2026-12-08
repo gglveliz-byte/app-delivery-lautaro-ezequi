@@ -35,7 +35,12 @@ describe.skipIf(!disposable)("transferencia directa y liquidación de punta a pu
         items: [{ commerceId: store.id, productId: product.id, quantity: 1 }],
         deliveryAddress: buyer.address, customerId: buyer.id, customerPhone: buyer.phone,
       };
-      const { order: transfer } = await customerApi.order.create({ ...orderInput, paymentMethod: "transfer" });
+      await adminApi.admin.toggleProductAvailability({ id: product.id });
+      await expect(customerApi.order.create({ ...orderInput, paymentMethod: "cash" })).rejects.toThrow("ya no está disponible");
+      await adminApi.admin.toggleProductAvailability({ id: product.id });
+      const { order: transfer } = await customerApi.order.create({
+        ...orderInput, paymentMethod: "transfer", deliveryLocation: { lat: -34.12345678, lng: -58.56789123 },
+      });
       ids.push(transfer.id);
       const { order: cash } = await customerApi.order.create({ ...orderInput, paymentMethod: "cash" });
       ids.push(cash.id);
@@ -43,6 +48,8 @@ describe.skipIf(!disposable)("transferencia directa y liquidación de punta a pu
       expect(cash).toMatchObject({ status: "received", paymentMethod: "cash", transferRecipient: null });
       const tracked = await customerApi.order.getById({ id: transfer.id });
       expect(Number(tracked?.total)).toBe(100 + Number(tracked?.deliveryFee));
+      expect(tracked).toMatchObject({ deliveryLat: "-34.12345678", deliveryLng: "-58.56789123" });
+      expect(cash).toMatchObject({ deliveryLat: null, deliveryLng: null });
       expect(tracked).not.toHaveProperty("commission");
       expect(tracked).not.toHaveProperty("commerceSettled");
       const adminOrders = await adminApi.admin.orders();
@@ -51,7 +58,7 @@ describe.skipIf(!disposable)("transferencia directa y liquidación de punta a pu
       await db.update(orders).set({ driverId: driver.id, status: "on_the_way" })
         .where(inArray(orders.id, ids));
       expect(await driverApi.order.getById({ id: transfer.id })).toMatchObject({
-        paymentMethod: "transfer", transferRecipient: "driver",
+        paymentMethod: "transfer", transferRecipient: "driver", deliveryLat: "-34.12345678", deliveryLng: "-58.56789123",
       });
       await driverApi.order.updateStatus({ id: transfer.id, status: "delivered", driverId: driver.id });
       const [entry] = (await adminApi.admin.commissions()).filter(

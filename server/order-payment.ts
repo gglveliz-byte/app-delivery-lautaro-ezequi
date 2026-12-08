@@ -25,6 +25,8 @@ export function orderForParticipants(order: Order) {
     paymentMethod: order.paymentMethod,
     transferRecipient: order.transferRecipient,
     deliveryAddress: order.deliveryAddress,
+    deliveryLat: order.deliveryLat,
+    deliveryLng: order.deliveryLng,
     customerPhone: order.customerPhone,
     notes: order.notes,
     createdAt: order.createdAt,

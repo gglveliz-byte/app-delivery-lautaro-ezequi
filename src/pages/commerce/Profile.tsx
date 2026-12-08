@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import {
-  ArrowLeft, Camera, Store, Mail, FileText, Clock, LocateFixed, MapPin, Phone, Save,
+  ArrowLeft, Camera, Store, LocateFixed, MapPin, Save,
   LogOut, Power
 } from "lucide-react";
 import { safeImage } from "@/lib/imageUtils";
@@ -14,14 +14,9 @@ import {
 } from "@/hooks/useDeliveryData";
 import CommerceLayout from "@/components/CommerceLayout";
 import L from "leaflet";
-import "leaflet/dist/leaflet.css";
-
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
-  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
-});
+import { useDeliveryMap } from "@/hooks/useDeliveryMap";
+import { mapCoordinates } from "@/lib/mapCoordinates";
+import MapTileWarning from "@/components/MapTileWarning";
 
 function readFileAsDataURL(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -32,26 +27,12 @@ function readFileAsDataURL(file: File): Promise<string> {
   });
 }
 
-async function getAddressFromCoords(lat: number, lng: number): Promise<string> {
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1&accept-language=es`,
-      { headers: { "User-Agent": "YALlega-App/1.0" } }
-    );
-    const data = await res.json();
-    if (data?.display_name) return data.display_name;
-    return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-  } catch {
-    return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-  }
-}
-
 export default function CommerceProfile() {
   const navigate = useNavigate();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const mapRef = useRef<HTMLDivElement>(null);
-  const mapInstanceRef = useRef<L.Map | null>(null);
+  const { map, containerRef, tileState, retryTiles } = useDeliveryMap();
+  const initializedLocation = useRef(false);
   const markerRef = useRef<L.Marker | null>(null);
 
   const storedUser = localStorage.getItem("merchant_user");
@@ -67,56 +48,11 @@ export default function CommerceProfile() {
   });
   const [geoLoading, setGeoLoading] = useState(false);
 
-  const initMap = useCallback((lat: number, lng: number) => {
-    if (!mapRef.current) return;
-    if (mapInstanceRef.current) {
-      try {
-        mapInstanceRef.current.remove();
-      } catch {}
-      mapInstanceRef.current = null;
-    }
-    if ((mapRef.current as any)._leaflet_id) {
-      delete (mapRef.current as any)._leaflet_id;
-    }
-    try {
-      const map = L.map(mapRef.current, {
-        zoomControl: true,
-        scrollWheelZoom: false,
-      }).setView([lat, lng], 15);
-
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: "© OpenStreetMap",
-      }).addTo(map);
-
-      const marker = L.marker([lat, lng], { draggable: true }).addTo(map);
-      marker.on("dragend", async () => {
-        const pos = marker.getLatLng();
-        setForm((prev) => ({ ...prev, lat: pos.lat.toFixed(6), lng: pos.lng.toFixed(6) }));
-        const addr = await getAddressFromCoords(pos.lat, pos.lng);
-        setForm((prev) => ({ ...prev, address: addr }));
-      });
-
-      mapInstanceRef.current = map;
-      markerRef.current = marker;
-    } catch (e) {
-      console.warn("Leaflet map init caught:", e);
-    }
-  }, []);
-
-  const updateMarker = useCallback((lat: number, lng: number) => {
-    if (markerRef.current) {
-      markerRef.current.setLatLng([lat, lng]);
-    }
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.setView([lat, lng], 15);
-    }
-  }, []);
+  const [geoError, setGeoError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!commerce) return;
-    const clat = parseFloat(commerce.lat) || -34.6037;
-    const clng = parseFloat(commerce.lng) || -58.3816;
+    const coords = mapCoordinates(commerce.lat, commerce.lng);
     setForm({
       name: commerce.name || "",
       description: commerce.description || "",
@@ -128,18 +64,47 @@ export default function CommerceProfile() {
       minOrder: commerce.minOrder || "",
       deliveryTime: commerce.deliveryTime || "",
       openHours: commerce.openHours || "",
-      lat: String(clat),
-      lng: String(clng),
+      lat: coords ? String(coords.lat) : "",
+      lng: coords ? String(coords.lng) : "",
     });
-    const t = setTimeout(() => initMap(clat, clng), 150);
+  }, [commerce]);
+
+  useEffect(() => {
+    if (!map) return;
+    initializedLocation.current = false;
+
+    function selectPoint(point: L.LatLng) {
+      setForm((prev) => ({ ...prev, lat: point.lat.toFixed(6), lng: point.lng.toFixed(6) }));
+      setGeoError(null);
+    }
+    function onMapClick(event: L.LeafletMouseEvent) { selectPoint(event.latlng.wrap()); }
+    map.on("click", onMapClick);
+    const marker = L.marker([0, 0], { draggable: true, title: "Ubicación del comercio" });
+    marker.on("dragend", () => selectPoint(marker.getLatLng().wrap()));
+    markerRef.current = marker;
     return () => {
-      clearTimeout(t);
-      if (mapInstanceRef.current) {
-        try { mapInstanceRef.current.remove(); } catch {}
-        mapInstanceRef.current = null;
-      }
+      map.off("click", onMapClick);
+      marker.off();
+      marker.remove();
+      markerRef.current = null;
     };
-  }, [commerce, initMap]);
+  }, [map]);
+
+  useEffect(() => {
+    if (!map || !markerRef.current) return;
+    const marker = markerRef.current;
+    const coords = mapCoordinates(form.lat, form.lng);
+    if (!coords) {
+      marker.remove();
+      initializedLocation.current = false;
+      return;
+    }
+    marker.setLatLng(coords).addTo(map);
+    if (!initializedLocation.current) {
+      map.setView(coords, 15);
+      initializedLocation.current = true;
+    }
+  }, [map, form.lat, form.lng]);
 
   const updateCommerceProfile = useUpdateCommerceProfile(commerceId || 0);
   const toggleCommerceStatus = useToggleCommerceStatus(commerceId || 0);
@@ -149,7 +114,9 @@ export default function CommerceProfile() {
     setSaving(true);
     setSaved(false);
     try {
-      await updateCommerceProfile.mutateAsync(form);
+      const { lat, lng, ...profile } = form;
+      const coordinates = mapCoordinates(lat, lng);
+      await updateCommerceProfile.mutateAsync(coordinates ? { ...profile, lat, lng } : profile);
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (err) {
@@ -184,7 +151,11 @@ export default function CommerceProfile() {
   };
 
   const handleGetLocation = async () => {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation) {
+      setGeoError("La ubicación no está disponible en este navegador. Puedes marcarla manualmente.");
+      return;
+    }
+    setGeoError(null);
     setGeoLoading(true);
     try {
       const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
@@ -192,10 +163,11 @@ export default function CommerceProfile() {
       );
       const lat = pos.coords.latitude;
       const lng = pos.coords.longitude;
-      const addr = await getAddressFromCoords(lat, lng);
-      setForm((prev) => ({ ...prev, address: addr, lat: lat.toFixed(6), lng: lng.toFixed(6) }));
-      updateMarker(lat, lng);
-    } catch {} finally {
+      setForm((prev) => ({ ...prev, lat: lat.toFixed(6), lng: lng.toFixed(6) }));
+      map?.setView([lat, lng], 15);
+    } catch {
+      setGeoError("No se pudo acceder a tu ubicación. Activa el permiso o elige un punto en el mapa.");
+    } finally {
       setGeoLoading(false);
     }
   };
@@ -372,7 +344,12 @@ export default function CommerceProfile() {
               </button>
             </div>
             <input type="text" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Ej: Av. Corrientes 1234, CABA" className="w-full h-9 min-[360px]:h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs min-[360px]:text-sm focus:border-emerald-600 outline-none text-slate-800" />
-            <div ref={mapRef} className="w-full h-48 min-[360px]:h-56 rounded-xl border border-slate-200 overflow-hidden shadow-2xs z-0" />
+            <div className="relative isolate z-0 h-48 w-full overflow-hidden rounded-xl border border-slate-200 min-[360px]:h-56">
+              <div ref={containerRef} aria-label="Mapa de ubicación del comercio" className="absolute inset-0" />
+              {tileState === "unavailable" && <MapTileWarning onRetry={retryTiles} />}
+            </div>
+            {geoError && <p role="status" className="mt-2 text-xs text-amber-800">{geoError}</p>}
+            <p className="mt-2 text-xs text-slate-600">Toca el mapa o arrastra el marcador para ubicar el comercio. La dirección escrita no cambia.</p>
             <p className="text-[9px] text-slate-400">Coordenadas: Lat {form.lat || "-"} | Lng {form.lng || "-"}</p>
           </div>
 

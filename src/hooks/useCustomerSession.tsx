@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, createContext, useContext, type ReactNode } from "react";
 import superjson from "superjson";
+import { clearSession } from "./useSessionSync";
 
 export interface CustomerSession {
   id: number;
@@ -12,40 +13,51 @@ export interface CustomerSession {
 const CustomerSessionContext = createContext<{
   customer: CustomerSession | null;
   login: (customer: CustomerSession) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
+  checkingSession: boolean;
   isAuthenticated: boolean;
   refreshToken: () => Promise<boolean>;
 } | null>(null);
 
 export function CustomerSessionProvider({ children }: { children: ReactNode }) {
   const [customer, setCustomer] = useState<CustomerSession | null>(null);
+  const [checkingSession, setCheckingSession] = useState(true);
 
   useEffect(() => {
     const serialized = superjson.serialize({});
+    const abort = new AbortController();
+    const timer = window.setTimeout(() => abort.abort(), 10_000);
+    let mounted = true;
     fetch(`/api/trpc/customer.checkAuth?input=${encodeURIComponent(JSON.stringify(serialized))}`, {
       method: "GET",
       credentials: "include",
+      signal: abort.signal,
     })
       .then(r => r.json())
       .then((data) => {
-        const deserialized = superjson.deserialize<{ customer: CustomerSession | null } | undefined>(data.result?.data);
-        if (deserialized?.customer) {
-          setCustomer(deserialized.customer);
-        }
+        if (!mounted || !data.result?.data) return;
+        const result = superjson.deserialize<{ customer: CustomerSession | null }>(data.result.data);
+        if (result.customer) setCustomer(result.customer);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (mounted) setCheckingSession(false); });
+    return () => { mounted = false; clearTimeout(timer); abort.abort(); };
   }, []);
 
   const login = useCallback((customerData: CustomerSession) => {
     setCustomer(customerData);
+    setCheckingSession(false);
   }, []);
 
   const logout = useCallback(async () => {
-    await fetch("/api/trpc/customer.logout", {
+    const response = await fetch("/api/trpc/customer.logout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      credentials: "include"
+      body: JSON.stringify(superjson.serialize({})),
+      credentials: "include",
     });
+    if (!response.ok) throw new Error("No se pudo cerrar la sesión");
+    clearSession();
     setCustomer(null);
   }, []);
 
@@ -76,7 +88,7 @@ export function CustomerSessionProvider({ children }: { children: ReactNode }) {
   }, [refreshToken]);
 
   return (
-    <CustomerSessionContext.Provider value={{ customer, login, logout, isAuthenticated: !!customer, refreshToken }}>
+    <CustomerSessionContext.Provider value={{ customer, login, logout, checkingSession, isAuthenticated: !!customer, refreshToken }}>
       {children}
     </CustomerSessionContext.Provider>
   );

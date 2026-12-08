@@ -4,10 +4,12 @@ import { streamSSE } from "hono/streaming";
 import type { HttpBindings } from "@hono/node-server";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { appRouter } from "./router";
-import { createContext } from "./context";
+import { createContext, createRequestContext } from "./context";
 import { env } from "./lib/env";
 import { subscribe } from "./events";
-import { verifyAdminToken, verifyAdminRefreshToken } from "./admin-auth";
+import { and, eq } from "drizzle-orm";
+import { commerces, orders } from "@db/schema";
+import { getDb } from "./queries/connection";
 
 async function seedAdmin() {
   try {
@@ -25,7 +27,7 @@ seedAdmin();
 app.use("*", async (c, next) => {
   await next();
   c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-  c.header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: https://*.tile.openstreetmap.org; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://nominatim.openstreetmap.org https://*.tile.openstreetmap.org https://images.unsplash.com https://picsum.photos; font-src 'self' data:; worker-src 'self' blob:;");
+  c.header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: https://tile.openstreetmap.org; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://nominatim.openstreetmap.org https://tile.openstreetmap.org https://images.unsplash.com https://picsum.photos; font-src 'self' data:; worker-src 'self' blob:;");
   c.header("X-Frame-Options", "DENY");
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -70,7 +72,17 @@ function setupSSE(c: any, channel: string, stream: any) {
 
 // SSE endpoints for real-time updates
 app.get("/api/events/orders/:orderId", async (c) => {
-  const orderId = c.req.param("orderId");
+  const orderId = Number(c.req.param("orderId"));
+  if (!Number.isSafeInteger(orderId) || orderId < 1) return c.text("Invalid order", 400);
+  const session = await createRequestContext(c.req.raw, new Headers());
+  if (!session.customer && !session.driver && !session.admin) return c.text("Unauthorized", 401);
+  if (!session.admin) {
+    const [order] = await getDb().select({ customerId: orders.customerId, driverId: orders.driverId })
+      .from(orders).where(eq(orders.id, orderId));
+    if (!order || (order.customerId !== session.customer?.id && (!session.driver || order.driverId !== session.driver.id))) {
+      return c.text("Unauthorized", 401);
+    }
+  }
   return streamSSE(c, async (stream) => {
     const { cleanup, isClosed } = setupSSE(c, `order:${orderId}`, stream);
 
@@ -89,7 +101,15 @@ app.get("/api/events/orders/:orderId", async (c) => {
 });
 
 app.get("/api/events/commerce/:commerceId", async (c) => {
-  const commerceId = c.req.param("commerceId");
+  const commerceId = Number(c.req.param("commerceId"));
+  if (!Number.isSafeInteger(commerceId) || commerceId < 1) return c.text("Invalid commerce", 400);
+  const session = await createRequestContext(c.req.raw, new Headers());
+  if (!session.admin) {
+    if (!session.merchant) return c.text("Unauthorized", 401);
+    const [shop] = await getDb().select({ id: commerces.id }).from(commerces)
+      .where(and(eq(commerces.id, commerceId), eq(commerces.merchantUserId, session.merchant.id)));
+    if (!shop) return c.text("Unauthorized", 401);
+  }
   return streamSSE(c, async (stream) => {
     const { cleanup, isClosed } = setupSSE(c, `commerce:${commerceId}`, stream);
 
@@ -108,7 +128,10 @@ app.get("/api/events/commerce/:commerceId", async (c) => {
 });
 
 app.get("/api/events/driver/:driverId", async (c) => {
-  const driverId = c.req.param("driverId");
+  const driverId = Number(c.req.param("driverId"));
+  if (!Number.isSafeInteger(driverId) || driverId < 1) return c.text("Invalid driver", 400);
+  const session = await createRequestContext(c.req.raw, new Headers());
+  if (!session.admin && session.driver?.id !== driverId) return c.text("Unauthorized", 401);
   return streamSSE(c, async (stream) => {
     const { cleanup, isClosed } = setupSSE(c, `driver:${driverId}`, stream);
 
@@ -128,23 +151,8 @@ app.get("/api/events/driver/:driverId", async (c) => {
 
 // SSE endpoint para el panel de administración (protegido por token/refresh cookie)
 app.get("/api/events/admin-dashboard", async (c) => {
-  const cookieHeader = c.req.header("cookie") || "";
-  const tokenMatch = cookieHeader.match(/quickgo_admin=([^;]+)/);
-  const refreshMatch = cookieHeader.match(/quickgo_admin_refresh=([^;]+)/);
-
-  let isAdmin = false;
-  if (tokenMatch) {
-    const adminId = await verifyAdminToken(tokenMatch[1]);
-    if (adminId) isAdmin = true;
-  }
-  if (!isAdmin && refreshMatch) {
-    const adminId = await verifyAdminRefreshToken(refreshMatch[1]);
-    if (adminId) isAdmin = true;
-  }
-
-  if (!isAdmin) {
-    return c.text("Unauthorized", 401);
-  }
+  const session = await createRequestContext(c.req.raw, new Headers());
+  if (!session.admin) return c.text("Unauthorized", 401);
 
   return streamSSE(c, async (stream) => {
     const { cleanup, isClosed } = setupSSE(c, "admin:dashboard", stream);
