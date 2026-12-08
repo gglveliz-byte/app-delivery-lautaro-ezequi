@@ -20,22 +20,22 @@ export default function DeleteConfirmModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3">
-      <div className="w-full max-w-xs bg-white rounded-2xl shadow-2xl p-3.5 min-[360px]:p-5 text-center animate-in fade-in zoom-in-95 duration-150">
-        <div className="w-10 h-10 min-[360px]:w-12 min-[360px]:h-12 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-2.5 text-red-600">
-          <AlertTriangle className="w-5 h-5 min-[360px]:w-6 min-[360px]:h-6" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-3">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="delete-product-title" aria-describedby="delete-product-description" className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-4 shadow-xl sm:p-5">
+        <div className="mb-2 grid size-9 place-items-center rounded-lg bg-red-50 text-red-800">
+          <AlertTriangle className="size-4" />
         </div>
         
-        <h3 className="text-sm min-[360px]:text-base font-bold text-slate-800 mb-1">
+        <h3 id="delete-product-title" className="mb-1 text-base leading-tight font-bold text-slate-900">
           ¿Eliminar producto?
         </h3>
         
-        <p className="text-[11px] min-[360px]:text-xs text-slate-500 mb-3 leading-relaxed">
+        <p id="delete-product-description" className="mb-3 text-sm leading-relaxed break-words text-slate-600">
           Vas a eliminar <span className="font-semibold text-slate-700">"{productName}"</span>. Esta acción no se puede deshacer.
         </p>
 
         {error && (
-          <div className="p-2 bg-red-50 border border-red-200 text-red-700 rounded-lg text-[10px] min-[360px]:text-xs mb-3 text-left">
+          <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800">
             {error}
           </div>
         )}
@@ -45,7 +45,7 @@ export default function DeleteConfirmModal({
             type="button"
             onClick={onClose}
             disabled={deleting}
-            className="flex-1 h-9 min-[360px]:h-10 rounded-xl border border-slate-200 text-slate-700 text-xs min-[360px]:text-sm font-semibold hover:bg-slate-100 active:scale-98 transition-all"
+            className="min-h-11 flex-1 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-60"
           >
             Cancelar
           </button>
@@ -53,7 +53,7 @@ export default function DeleteConfirmModal({
             type="button"
             onClick={onConfirm}
             disabled={deleting}
-            className="flex-1 h-9 min-[360px]:h-10 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs min-[360px]:text-sm font-bold shadow-md shadow-red-600/25 active:scale-98 transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
+            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-red-700 text-xs font-bold text-white hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-red-700 disabled:opacity-60"
           >
             {deleting ? (
               <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />

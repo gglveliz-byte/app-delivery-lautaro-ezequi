@@ -120,8 +120,34 @@ async function run(browser, mode, viewport, { app, email, secret, evidence }) {
         card.innerText.includes(productName) && card.innerText.includes('Activo')), product);
       await card.getByRole('button', { name: /Editar/ }).click();
       assert.equal(await merchant.getByPlaceholder('Ej: Hamburguesa Doble').inputValue(), product);
-      await merchant.getByRole('button', { name: 'Cerrar modal' }).click();
+      await merchant.getByPlaceholder('0.00').fill('1490');
+      await merchant.getByRole('button', { name: 'Guardar cambios', exact: true }).click();
+      await visible(card.getByText('$1490.00', { exact: true }));
       await record(merchant, 'merchant-products-320');
+
+      const disposableName = `Temporal ${slug}`;
+      await merchant.getByRole('button', { name: 'Nuevo', exact: true }).click();
+      await merchant.getByPlaceholder('Ej: Hamburguesa Doble').fill(disposableName);
+      await merchant.getByPlaceholder('0.00').fill('250');
+      await merchant.getByPlaceholder('Ej: Principales').fill('Panadería');
+      await merchant.getByRole('button', { name: 'Crear producto', exact: true }).click();
+      const disposableCard = merchant.getByRole('article').filter({ hasText: disposableName });
+      await visible(disposableCard);
+      const editDisposable = () => disposableCard.getByRole('button', { name: /Editar/ }).click();
+      const openConfirm = async () => {
+        await editDisposable();
+        await merchant.getByRole('dialog').getByRole('button', { name: 'Eliminar', exact: true }).click();
+        const dialog = merchant.getByRole('alertdialog');
+        await visible(dialog.getByText(disposableName, { exact: false }));
+        return dialog;
+      };
+      const cancelDelete = await openConfirm();
+      await cancelDelete.getByRole('button', { name: 'Cancelar', exact: true }).click();
+      await visible(disposableCard);
+      const confirmDelete = await openConfirm();
+      await confirmDelete.getByRole('button', { name: 'Eliminar', exact: true }).click();
+      await disposableCard.waitFor({ state: 'detached' });
+      report.checks.push({ key: 'merchant-product-edit-and-delete-320' });
       await nav.getByRole('link', { name: 'Perfil', exact: true }).click();
       await visible(merchant.getByLabel('Nombre de la tienda'));
       assert.equal(await merchant.getByRole('main').getByRole('button', { name: 'Guardar', exact: true }).count(), 1);

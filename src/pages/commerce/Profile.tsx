@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import {
-  Camera, Store, LocateFixed, MapPin, Save
+  Camera, Store, LocateFixed, MapPin, Save, Check, Image
 } from "lucide-react";
 import { safeImage } from "@/lib/imageUtils";
 import {
@@ -13,6 +13,12 @@ import L from "leaflet";
 import { useDeliveryMap } from "@/hooks/useDeliveryMap";
 import { mapCoordinates } from "@/lib/mapCoordinates";
 import MapTileWarning from "@/components/MapTileWarning";
+
+const profileSections = [
+  { id: "datos", label: "Datos", Icon: Store },
+  { id: "ubicacion", label: "Ubicación", Icon: MapPin },
+  { id: "fotos", label: "Fotos", Icon: Image },
+] as const;
 
 function readFileAsDataURL(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -27,6 +33,7 @@ export default function CommerceProfile() {
   const [section, setSection] = useState<"datos" | "ubicacion" | "fotos">("datos");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const { map, containerRef, tileState, retryTiles } = useDeliveryMap();
   const initializedLocation = useRef(false);
   const markerRef = useRef<L.Marker | null>(null);
@@ -106,15 +113,15 @@ export default function CommerceProfile() {
     if (!commerceId) return;
     setSaving(true);
     setSaved(false);
+    setSaveError(false);
     try {
       const { lat, lng, ...profile } = form;
       const coordinates = mapCoordinates(lat, lng);
       await updateCommerceProfile.mutateAsync(coordinates ? { ...profile, lat, lng } : profile);
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
-    } catch (err) {
-      console.error(err);
-      alert("Error al guardar el perfil");
+    } catch {
+      setSaveError(true);
     } finally {
       setSaving(false);
     }
@@ -159,14 +166,15 @@ export default function CommerceProfile() {
   if (loading) {
     return (
       <CommerceLayout>
-        <div className="flex items-center justify-center min-h-[60vh]">
-          <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+        <div className={commercePageClass}>
+          <CommerceHeading title="Mi negocio" />
+          <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Cargando datos del negocio…</p>
         </div>
       </CommerceLayout>
     );
   }
 
-  const fieldClass = "min-h-11 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none";
+  const fieldClass = "min-h-11 w-full min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-sm text-slate-900 placeholder:text-slate-500 hover:border-slate-300 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/15";
 
   function field(key: "name" | "phone" | "openHours" | "minOrder" | "deliveryTime", label: string, placeholder?: string) {
     return <label className="block min-w-0 space-y-1 text-xs font-semibold text-slate-700">
@@ -180,71 +188,85 @@ export default function CommerceProfile() {
     <CommerceLayout>
       <div className={commercePageClass}>
         <CommerceHeading title="Mi negocio">
-          <button type="button" onClick={handleSave} disabled={saving || !commerce} className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-bold text-white disabled:opacity-50">
-            <Save className="size-4" aria-hidden="true" /> {saving ? "Guardando…" : saved ? "Guardado" : "Guardar"}
+          <button type="button" onClick={handleSave} disabled={saving || !commerce}
+            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50">
+            {saved ? <Check className="size-4" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
+            {saving ? "Guardando…" : saved ? "Guardado" : "Guardar"}
           </button>
         </CommerceHeading>
+        {saveError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">No se pudo guardar el perfil. Vuelve a intentarlo.</p>}
 
-        <div role="group" aria-label="Secciones del perfil" className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-white p-1">
-          {([["datos", "Datos"], ["ubicacion", "Ubicación"], ["fotos", "Fotos"]] as const).map(([key, label]) => (
-            <button key={key} type="button" onClick={() => setSection(key)} aria-pressed={section === key}
-              className={`min-h-11 rounded-lg px-1 text-xs font-bold ${section === key ? "bg-emerald-50 text-emerald-800" : "text-slate-600 hover:bg-slate-50"}`}>{label}</button>
+        <div role="group" aria-label="Secciones del perfil" className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-white p-1 sm:max-w-xl">
+          {profileSections.map(({ id, label, Icon }) => (
+            <button key={id} type="button" onClick={() => setSection(id)} aria-pressed={section === id}
+              className={`flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg px-1 text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 sm:text-sm ${section === id ? "bg-emerald-50 text-emerald-800" : "text-slate-600 hover:bg-slate-50"}`}>
+              <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+              {label}
+            </button>
           ))}
         </div>
-        <section className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
-          {section === "datos" && (
-            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+
+        {section === "datos" && (
+          <section aria-label="Datos del comercio" className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="grid grid-cols-2 gap-x-2.5 gap-y-2.5 p-3 sm:grid-cols-4 sm:gap-3 sm:p-4">
               <div className="col-span-2">{field("name", "Nombre de la tienda")}</div>
               {field("phone", "Teléfono", "+54 9 11…")}
               {field("openHours", "Horario", "Lun–Vie 11 a 23 h")}
-              {field("minOrder", "Pedido mínimo ($)", "0.00")}
-              {field("deliveryTime", "Tiempo de entrega", "30–45 min")}
+              <div className="col-span-2 grid grid-cols-2 gap-2.5 sm:gap-3">
+                {field("minOrder", "Pedido mínimo ($)", "0.00")}
+                {field("deliveryTime", "Tiempo de entrega", "30–45 min")}
+              </div>
               <label className="col-span-2 block space-y-1 text-xs font-semibold text-slate-700">
                 <span>Descripción de la tienda</span>
-                <textarea rows={2} value={form.description} onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))} className={fieldClass + " py-2"} />
+                <textarea rows={2} value={form.description} onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))} className={fieldClass + " block py-2"} />
               </label>
             </div>
-          )}
-          {section === "ubicacion" && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label htmlFor="merchant-address" className="text-[10px] min-[360px]:text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-emerald-600" /> Dirección del Local
-              </label>
-              <button type="button" onClick={handleGetLocation} disabled={geoLoading} className="min-h-11 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold flex items-center gap-1 transition-colors disabled:opacity-50">
-                <LocateFixed className="w-3 h-3" />
-                <span>{geoLoading ? "Obteniendo..." : "Mi Ubicación"}</span>
-              </button>
-            </div>
-            <input id="merchant-address" type="text" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Ej: Av. Corrientes 1234, CABA" className="w-full h-9 min-[360px]:h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs min-[360px]:text-sm focus:border-emerald-600 outline-none text-slate-800" />
-            <div className="relative isolate h-[clamp(12rem,40dvh,22rem)] overflow-hidden rounded-lg border border-slate-200">
-              <div ref={containerRef} aria-label="Mapa de ubicación del comercio" className="absolute inset-0" />
-              {tileState === "unavailable" && <MapTileWarning onRetry={retryTiles} />}
-            </div>
-            {geoError && <p role="status" className="mt-2 text-xs text-amber-800">{geoError}</p>}
-            <p className="mt-2 text-xs text-slate-600">Toca el mapa o arrastra el marcador para marcar el local.</p>
-          </div>
+          </section>
+        )}
 
-          )}
-          {section === "fotos" && (
-            <div className="grid grid-cols-2 gap-2.5">
-              {([
-                ["Logo", form.logo, "logo", handleLogoFile],
-                ["Portada", form.coverImage, "cover", handleCoverFile],
-              ] as const).map(([label, src, preset, onChange]) => (
-                <label key={preset} className="block min-w-0 cursor-pointer overflow-hidden rounded-lg border border-slate-200 focus-within:ring-2 focus-within:ring-emerald-600">
-                  <span className="grid h-24 place-items-center overflow-hidden bg-emerald-50 text-emerald-700">
-                    {src ? <img src={safeImage(src, preset)} alt={label} className="h-24 w-full object-cover" /> : <Store className="size-6" aria-hidden="true" />}
-                  </span>
-                  <span className="flex min-h-11 items-center justify-center gap-1.5 px-1 text-center text-xs font-semibold">
-                    <Camera className="size-4 shrink-0" aria-hidden="true" /> Cambiar {label.toLowerCase()}
-                  </span>
-                  <input type="file" accept="image/*" onChange={onChange} aria-label={`Cambiar ${label.toLowerCase()}`} className="sr-only" />
+        {section === "ubicacion" && (
+          <section aria-label="Ubicación del local" className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="space-y-2 p-3 sm:p-4">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+                <label htmlFor="merchant-address" className="block min-w-0 space-y-1 text-xs font-semibold text-slate-700">
+                  <span>Dirección del Local</span>
+                  <input id="merchant-address" type="text" value={form.address} onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
+                    placeholder="Ej: Av. Corrientes 1234, CABA" className={fieldClass} />
                 </label>
-              ))}
+                <button type="button" onClick={handleGetLocation} disabled={geoLoading}
+                  className="flex min-h-11 w-fit items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-50">
+                  <LocateFixed className="size-4" aria-hidden="true" />
+                  <span>{geoLoading ? "Obteniendo..." : "Mi Ubicación"}</span>
+                </button>
+              </div>
+              <div className="relative isolate h-[clamp(12rem,40dvh,22rem)] overflow-hidden rounded-lg border border-slate-200">
+                <div ref={containerRef} aria-label="Mapa de ubicación del comercio" className="absolute inset-0" />
+                {tileState === "unavailable" && <MapTileWarning onRetry={retryTiles} />}
+              </div>
+              {geoError && <p role="status" className="rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-800">{geoError}</p>}
+              <p className="text-xs text-slate-600">Toca el mapa o arrastra el marcador para marcar el local.</p>
             </div>
-          )}
-        </section>
+          </section>
+        )}
+
+        {section === "fotos" && (
+          <section aria-label="Fotos del comercio" className="grid grid-cols-2 gap-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+            {([
+              ["Logo", form.logo, "logo", handleLogoFile],
+              ["Portada", form.coverImage, "cover", handleCoverFile],
+            ] as const).map(([label, src, preset, onChange]) => (
+              <label key={preset} className="block min-w-0 cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white hover:border-emerald-300 focus-within:ring-2 focus-within:ring-emerald-600">
+                <span className="relative grid h-28 place-items-center overflow-hidden bg-slate-100 text-slate-500 sm:h-36">
+                  {src ? <img src={safeImage(src, preset)} alt={label} className={`absolute inset-0 h-full w-full ${preset === "logo" ? "object-contain" : "object-cover"}`} /> : <Image className="size-6" aria-hidden="true" />}
+                </span>
+                <span className="flex min-h-11 items-center justify-center gap-1.5 px-1 text-center text-xs font-semibold text-emerald-800">
+                  <Camera className="size-4 shrink-0" aria-hidden="true" /> Cambiar {label.toLowerCase()}
+                </span>
+                <input type="file" accept="image/*" onChange={onChange} aria-label={`Cambiar ${label.toLowerCase()}`} className="sr-only" />
+              </label>
+            ))}
+          </section>
+        )}
       </div>
     </CommerceLayout>
   );

@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { runCommercial } from "./simulator-commercial.mjs";
 import { runMerchantBasemap, runOrders } from "./simulator-orders.mjs";
 import { runCommissions } from "./simulator-commissions.mjs";
+import { runMerchantLayout } from "./simulator-merchant-layout.mjs";
 
 const baseURL = new URL(process.env.YA_SIM_URL || "http://127.0.0.1:4173");
 if (baseURL.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(baseURL.hostname) ||
@@ -97,6 +98,7 @@ try {
   checks.push(...(commercial.checks || []));
   const orders = await runOrders({ ...base, commercial });
   checks.push(...(orders.checks || []));
+  checks.push(...await runMerchantLayout({ ...base, commercial, orders }));
   checks.push(...await runCommissions({ ...base, commercial }));
   const result = { result: "PASS", timestamp: new Date().toISOString(), environment: "localhost, PostgreSQL de prueba con datos ficticios", tileSource, checks, orderIds: orders.orderIds ?? [] };
   await writeFile(resolve(out, "resultado.json"), JSON.stringify(result, null, 2) + "\n");
