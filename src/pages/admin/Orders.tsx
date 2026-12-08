@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Search,
@@ -42,13 +41,17 @@ const filterLabels: Record<string, string> = {
   cancelled: "Cancelados",
 };
 
+function paymentLabel(method: string, recipient?: string | null) {
+  if (method === "cash") return "Efectivo";
+  if (method === "transfer") return recipient === "driver" ? "Transferencia al repartidor" : "Transferencia";
+  return "Sin especificar";
+}
+
 export default function AdminOrders() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
-  const [loadingCommerceId, setLoadingCommerceId] = useState<number | null>(null);
-  const [loadingDriverId, setLoadingDriverId] = useState<number | null>(null);
   
   const { data: orders, loading } = useAdminOrders();
   const { data: orderDetails, isLoading: detailsLoading, isError: detailsError } = trpc.admin.orderDetail.useQuery(
@@ -72,24 +75,6 @@ export default function AdminOrders() {
         utils.admin.orderDetail.invalidate({ id: selectedOrderId });
       }
     }
-  });
-
-  const queryClient = useQueryClient();
-
-  const toggleCommerce = trpc.admin.toggleCommerceSettled.useMutation({
-    onSuccess: () => {
-      utils.admin.orders.invalidate();
-      queryClient.invalidateQueries({ queryKey: ["admin.orders"] });
-    },
-    onSettled: () => setLoadingCommerceId(null)
-  });
-  
-  const toggleDriver = trpc.admin.toggleDriverSettled.useMutation({
-    onSuccess: () => {
-      utils.admin.orders.invalidate();
-      queryClient.invalidateQueries({ queryKey: ["admin.orders"] });
-    },
-    onSettled: () => setLoadingDriverId(null)
   });
 
   const handleApprovePayment = async () => {
@@ -171,7 +156,7 @@ export default function AdminOrders() {
                     <th className="text-left px-4 py-3 font-medium">Total</th>
                     <th className="text-left px-4 py-3 font-medium">Estado</th>
                     <th className="text-left px-4 py-3 font-medium">Fecha</th>
-                    <th className="text-left px-4 py-3 font-medium">Pagos y Cobros</th>
+                    <th className="text-left px-4 py-3 font-medium">Método de pago</th>
                     <th className="text-center px-4 py-3 font-medium">Acciones</th>
                   </tr>
                 </thead>
@@ -205,49 +190,8 @@ export default function AdminOrders() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-gray-500 text-xs">{o.createdAt ? new Date(o.createdAt).toLocaleString() : "-"}</td>
-                        <td className="px-4 py-3 min-w-[200px]">
-                          {o.status === "delivered" ? (
-                            <div className="flex flex-col gap-2">
-                              <div className="flex items-center justify-between gap-2 bg-gray-50 p-1.5 rounded-lg border border-gray-100">
-                                <div className="flex flex-col">
-                                  <span className="text-[10px] text-gray-500 leading-none">Comercio</span>
-                                  <span className={`text-xs font-semibold ${o.commerceAction === 'cobrar' ? 'text-blue-600' : 'text-orange-600'}`}>
-                                    {o.commerceAction === 'cobrar' ? 'Cobrar' : 'Pagar'} ${o.commerceOwed}
-                                  </span>
-                                </div>
-                                <button
-                                  disabled={loadingCommerceId === o.id}
-                                  onClick={() => {
-                                    setLoadingCommerceId(o.id);
-                                    toggleCommerce.mutate({ id: o.id });
-                                  }}
-                                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-50 ${o.commerceSettled ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
-                                >
-                                  {loadingCommerceId === o.id ? '...' : o.commerceSettled ? 'Saldado' : 'Pendiente'}
-                                </button>
-                              </div>
-                              <div className="flex items-center justify-between gap-2 bg-gray-50 p-1.5 rounded-lg border border-gray-100">
-                                <div className="flex flex-col">
-                                  <span className="text-[10px] text-gray-500 leading-none">Repartidor</span>
-                                  <span className={`text-xs font-semibold ${o.driverAction === 'cobrar' ? 'text-blue-600' : 'text-orange-600'}`}>
-                                    {o.driverAction === 'cobrar' ? 'Cobrar' : 'Pagar'} ${o.driverOwed}
-                                  </span>
-                                </div>
-                                <button
-                                  disabled={loadingDriverId === o.id}
-                                  onClick={() => {
-                                    setLoadingDriverId(o.id);
-                                    toggleDriver.mutate({ id: o.id });
-                                  }}
-                                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-50 ${o.driverSettled ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600 hover:bg-gray-300'}`}
-                                >
-                                  {loadingDriverId === o.id ? '...' : o.driverSettled ? 'Saldado' : 'Pendiente'}
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="text-[10px] text-gray-400">Pendiente de entrega</span>
-                          )}
+                        <td className="px-4 py-3 text-xs font-medium text-gray-700">
+                          {paymentLabel(o.paymentMethod, o.transferRecipient)}
                         </td>
                         <td className="px-4 py-3 text-center">
                           <button onClick={() => setSelectedOrderId(o.id)} className="w-9 h-9 inline-flex items-center justify-center hover:bg-gray-100 rounded-xl text-gray-600 hover:text-gray-900 transition-colors" title="Ver detalles">
@@ -300,49 +244,9 @@ export default function AdminOrders() {
                     </div>
 
                     <div className="pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
-                      <div className="flex-1 min-w-0">
-                        {o.status === "delivered" ? (
-                          <div className="flex flex-col gap-1.5">
-                            <div className="flex items-center justify-between gap-1.5 bg-gray-50 px-2 py-1.5 rounded-lg border border-gray-100">
-                              <div className="flex flex-col min-w-0">
-                                <span className="text-[9px] text-gray-400 leading-none">Comercio</span>
-                                <span className={`text-[11px] font-bold truncate ${o.commerceAction === 'cobrar' ? 'text-blue-600' : 'text-orange-600'}`}>
-                                  {o.commerceAction === 'cobrar' ? 'Cobrar' : 'Pagar'} ${o.commerceOwed}
-                                </span>
-                              </div>
-                              <button
-                                disabled={loadingCommerceId === o.id}
-                                onClick={() => {
-                                  setLoadingCommerceId(o.id);
-                                  toggleCommerce.mutate({ id: o.id });
-                                }}
-                                className={`min-h-[34px] px-2.5 text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-50 shrink-0 ${o.commerceSettled ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}`}
-                              >
-                                {loadingCommerceId === o.id ? '...' : o.commerceSettled ? 'Saldado' : 'Pendiente'}
-                              </button>
-                            </div>
-                            <div className="flex items-center justify-between gap-1.5 bg-gray-50 px-2 py-1.5 rounded-lg border border-gray-100">
-                              <div className="flex flex-col min-w-0">
-                                <span className="text-[9px] text-gray-400 leading-none">Repartidor</span>
-                                <span className={`text-[11px] font-bold truncate ${o.driverAction === 'cobrar' ? 'text-blue-600' : 'text-orange-600'}`}>
-                                  {o.driverAction === 'cobrar' ? 'Cobrar' : 'Pagar'} ${o.driverOwed}
-                                </span>
-                              </div>
-                              <button
-                                disabled={loadingDriverId === o.id}
-                                onClick={() => {
-                                  setLoadingDriverId(o.id);
-                                  toggleDriver.mutate({ id: o.id });
-                                }}
-                                className={`min-h-[34px] px-2.5 text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-50 shrink-0 ${o.driverSettled ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}`}
-                              >
-                                {loadingDriverId === o.id ? '...' : o.driverSettled ? 'Saldado' : 'Pendiente'}
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-gray-400 italic">Pendiente de entrega</span>
-                        )}
+                      <div className="flex-1 min-w-0 text-xs text-gray-700">
+                        <span className="block text-[10px] text-gray-500">Método de pago</span>
+                        <span className="font-semibold">{paymentLabel(o.paymentMethod, o.transferRecipient)}</span>
                       </div>
                       <button
                         onClick={() => setSelectedOrderId(o.id)}
@@ -433,8 +337,18 @@ export default function AdminOrders() {
                     </div>
                   </div>
 
-                  {/* Payment Info */}
-                  {orderDetails.paymentMethod === "transfer" && (
+                  <div className="bg-gray-50 rounded-xl p-3.5 sm:p-4 border border-gray-200">
+                    <h3 className="text-xs sm:text-sm font-bold text-gray-800 mb-1">Forma de pago</h3>
+                    <p className="text-xs sm:text-sm text-gray-600">
+                      {orderDetails.paymentMethod === "transfer"
+                        ? (orderDetails.transferRecipient === "driver"
+                          ? "Transferencia al repartidor. No requiere aprobación del administrador."
+                          : "Transferencia a la administración (pedido anterior).")
+                        : "Efectivo contra entrega."}
+                    </p>
+                  </div>
+
+                  {orderDetails.paymentMethod === "transfer" && orderDetails.transferRecipient !== "driver" && (
                     <div className="bg-gray-50 rounded-xl p-3.5 sm:p-4 border border-gray-200">
                       <h3 className="text-xs sm:text-sm font-bold text-gray-800 mb-2 border-b border-gray-200 pb-1.5">Información de Pago (Transferencia)</h3>
                       {orderDetails.paymentReceipt ? (

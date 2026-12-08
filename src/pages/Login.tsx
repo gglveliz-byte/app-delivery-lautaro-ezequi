@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Mail, Lock, ArrowLeft, ShoppingBag } from "lucide-react";
@@ -141,6 +141,7 @@ export default function Login() {
                 {loading ? "Ingresando..." : "Iniciar sesión"}
               </Button>
             </form>
+            <Link to="/comercial" className="mt-4 block text-center text-sm text-green-800 underline">Acceso del equipo comercial</Link>
           </CardContent>
         </Card>
       </div>

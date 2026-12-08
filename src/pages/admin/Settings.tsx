@@ -89,7 +89,7 @@ export default function AdminSettings() {
         doc.text(rangeText, 14, 26);
 
         const rows: Record<string, unknown>[] = Array.isArray(data?.rows) ? data.rows : [];
-        const headers = Array.isArray(data?.columns) ? data.columns : (rows.length > 0 ? Object.keys(rows[0]) : ["Sin datos"]);
+        const headers: string[] = Array.isArray(data?.columns) ? data.columns.map(String) : (rows.length > 0 ? Object.keys(rows[0]) : ["Sin datos"]);
         const body = rows.map((row) =>
           headers.map((h) => {
             const val = (row as Record<string, unknown>)[h];
@@ -238,15 +238,15 @@ export default function AdminSettings() {
             <div className="bg-white rounded-2xl card-shadow p-4 sm:p-5">
               <h2 className="text-sm sm:text-base font-bold text-gray-800 mb-1 flex items-center gap-2">
                 <DollarSign className="w-4 h-4 text-[#2E7D32]" />
-                Datos de Transferencia Bancaria
+                Cuenta central (pedidos anteriores)
               </h2>
               <p className="text-xs text-gray-500 mb-4 leading-relaxed">
-                Escribe aquí tu CBU, CVU o alias. Esta información aparecerá para los clientes cuando decidan pagar un pedido por "Transferencia Bancaria".
+                Los pedidos nuevos se pagan por transferencia al repartidor. Esta cuenta queda solo como referencia para pedidos anteriores y no se muestra en el checkout.
               </p>
               <div className="space-y-3.5 sm:space-y-4">
                 <div>
                   <label className="text-[10px] uppercase font-bold text-gray-500 mb-1 block">
-                    Instrucciones para clientes (Banco, CVU/CBU, Alias, Titular)
+                    Datos de la cuenta usada anteriormente
                   </label>
                   <textarea
                     value={settings.bankTransferInfo}

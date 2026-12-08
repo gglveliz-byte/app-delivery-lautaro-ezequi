@@ -7,7 +7,6 @@ const PUBLIC_SETTINGS_KEYS = new Set([
   "support_phone",
   "delivery_fee",
   "min_order_amount",
-  "bank_transfer_info",
   "operating_hours",
 ]);
 

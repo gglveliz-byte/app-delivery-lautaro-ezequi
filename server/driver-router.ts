@@ -1,13 +1,15 @@
 import { z } from "zod";
-import { createRouter, publicQuery, driverQuery } from "./middleware";
+import { TRPCError } from "@trpc/server";
+import { createRouter, publicQuery, driverQuery, adminQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { drivers, driverEarnings, orders, orderItems, orderStatusHistory, orderCommerceStatus } from "@db/schema";
 import { eq, and, ne, inArray, desc } from "drizzle-orm";
 import { emit } from "./events";
+import { readCommissionBalance } from "./queries/commission-balance";
 import { verifyDriverRefreshToken, clearDriverCookies, setDriverCookies } from "./driver-auth";
 
 export const driverRouter = createRouter({
-  list: publicQuery.query(async () => {
+  list: adminQuery.query(async () => {
     const db = getDb();
     return db
       .select({
@@ -27,7 +29,8 @@ export const driverRouter = createRouter({
 
   getById: publicQuery
     .input(z.object({ id: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      if (!ctx.admin && ctx.driver?.id !== input.id) throw new TRPCError({ code: "UNAUTHORIZED" });
       const db = getDb();
       const result = await db.select().from(drivers).where(eq(drivers.id, input.id));
       if (!result[0]) return null;
@@ -37,7 +40,10 @@ export const driverRouter = createRouter({
 
   getProfile: publicQuery
     .input(z.object({ id: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      if (ctx.admin?.role !== "admin" && ctx.driver?.id !== input.id) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "No puedes consultar ese perfil de repartidor" });
+      }
       const db = getDb();
       const driver = await db.select().from(drivers).where(eq(drivers.id, input.id));
       if (driver.length === 0) return null;
@@ -122,6 +128,10 @@ export const driverRouter = createRouter({
       return safeDriver;
     }),
 
+  commissionBalance: driverQuery.query(async ({ ctx }) => {
+    return readCommissionBalance("driver", ctx.driver.id);
+  }),
+
   getEarnings: driverQuery
     .input(z.object({ id: z.number() }))
     .query(async ({ input, ctx }) => {
@@ -144,6 +154,8 @@ export const driverRouter = createRouter({
           id: orders.id,
           status: orders.status,
           total: orders.total,
+          paymentMethod: orders.paymentMethod,
+          transferRecipient: orders.transferRecipient,
           deliveryFee: orders.deliveryFee,
           deliveryAddress: orders.deliveryAddress,
           customerPhone: orders.customerPhone,
@@ -163,12 +175,15 @@ export const driverRouter = createRouter({
   getOrderHistory: driverQuery
     .input(z.object({ id: z.number() }))
     .query(async ({ input, ctx }) => {
+      if (ctx.driver.id !== input.id) throw new TRPCError({ code: "FORBIDDEN" });
       const db = getDb();
       return db
         .select({
           id: orders.id,
           status: orders.status,
           total: orders.total,
+          paymentMethod: orders.paymentMethod,
+          transferRecipient: orders.transferRecipient,
           deliveryFee: orders.deliveryFee,
           deliveryAddress: orders.deliveryAddress,
           customerPhone: orders.customerPhone,
@@ -209,6 +224,7 @@ export const driverRouter = createRouter({
   acceptOrder: driverQuery
     .input(z.object({ driverId: z.number(), orderId: z.number() }))
     .mutation(async ({ input, ctx }) => {
+      if (ctx.driver.id !== input.driverId) throw new TRPCError({ code: "FORBIDDEN" });
       const db = getDb();
 
       const result = await db.transaction(async (tx) => {
@@ -273,6 +289,7 @@ export const driverRouter = createRouter({
   markCommercePickup: driverQuery
     .input(z.object({ driverId: z.number(), orderId: z.number(), commerceId: z.number() }))
     .mutation(async ({ input, ctx }) => {
+      if (ctx.driver.id !== input.driverId) throw new TRPCError({ code: "FORBIDDEN" });
       const db = getDb();
 
       const result = await db.transaction(async (tx) => {

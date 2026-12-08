@@ -5,6 +5,7 @@ import { productRouter } from "./product-router";
 import { driverRouter } from "./driver-router";
 import { orderRouter } from "./order-router";
 import { chatRouter } from "./chat-router";
+import { commercialRouter } from "./commercial-router";
 import { adminRouter } from "./admin-router";
 import { categoryRouter } from "./category-router";
 import { settingsRouter } from "./settings-router";
@@ -20,6 +21,7 @@ export const appRouter = createRouter({
   order: orderRouter,
   chat: chatRouter,
   admin: adminRouter,
+  commercial: commercialRouter,
   category: categoryRouter,
   settings: settingsRouter,
 });

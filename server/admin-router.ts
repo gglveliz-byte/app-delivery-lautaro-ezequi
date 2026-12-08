@@ -23,6 +23,7 @@ import { verifyAdminRefreshToken, setAdminCookie } from "./admin-auth";
 import { adminDashboardProcedures } from "./admin/dashboard-router";
 import { adminCommercesProcedures } from "./admin/commerces-router";
 import { adminDriversProcedures } from "./admin/drivers-router";
+import { adminCommissionProcedures } from "./admin/commissions-router";
 import { adminOrdersProcedures } from "./admin/orders-router";
 import { adminProductsProcedures } from "./admin/products-router";
 import { adminSettingsProcedures } from "./admin/settings-router";
@@ -56,6 +57,7 @@ export const adminRouter = createRouter({
   ...adminCommercesProcedures,
   ...adminDriversProcedures,
   ...adminOrdersProcedures,
+  ...adminCommissionProcedures,
   ...adminProductsProcedures,
   ...adminSettingsProcedures,
 });

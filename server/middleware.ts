@@ -65,3 +65,11 @@ export const customerQuery = t.procedure.use(requireCustomerAuth);
 export const adminQuery = t.procedure.use(requireAdminAuth);
 export const driverQuery = t.procedure.use(requireDriverAuth);
 export const merchantQuery = t.procedure.use(requireMerchantAuth);
+
+
+export const commercialQuery = t.procedure.use(({ ctx, next }) => {
+  if (!ctx.commercial) {
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "Inicia sesión en el área comercial." });
+  }
+  return next({ ctx: { ...ctx, commercial: ctx.commercial } });
+});

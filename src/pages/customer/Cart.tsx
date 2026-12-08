@@ -25,7 +25,6 @@ export default function Cart() {
   const { customer, isAuthenticated } = useCustomerSession();
   const createOrderMutation = useCreateOrder();
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "transfer">("cash");
-  const [paymentReceipt, setPaymentReceipt] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [orderId, setOrderId] = useState<number | null>(null);
@@ -38,9 +37,10 @@ export default function Cart() {
   const settings = usePublicSettings();
   const { data: commerces, loading: loadingCommerces } = useCommerces();
 
-  const deliveryFee = parseFloat(settings.delivery_fee || "2.50");
-  const commissionRate = parseFloat(settings.commission_rate || "8.00");
-  const commission = ((subtotal * commissionRate) / 100).toFixed(2);
+  const configuredFee = Number.parseFloat(settings.delivery_fee || "");
+  const deliveryFee = Number.isFinite(configuredFee) && configuredFee >= 0
+    ? Math.round(configuredFee * 100) / 100
+    : 2.5;
   const total = (subtotal + deliveryFee).toFixed(2);
 
   const grouped = getItemsByCommerce();
@@ -79,26 +79,12 @@ export default function Cart() {
     setShowAddressModal(true);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setPaymentReceipt(ev.target?.result as string);
-    };
-    reader.readAsDataURL(file);
-  };
-
   const confirmOrder = async () => {
     if (!customer) return;
     if (items.length === 0) return;
 
     const deliveryAddress = getDeliveryAddress();
     if (!deliveryAddress.trim()) return;
-
-    if (paymentMethod === "transfer" && !paymentReceipt) {
-      return;
-    }
 
     setShowAddressModal(false);
     setLoading(true);
@@ -113,9 +99,6 @@ export default function Cart() {
         deliveryAddress,
         customerPhone: customer.phone,
         paymentMethod,
-        paymentReceipt: paymentMethod === "transfer" ? (paymentReceipt || undefined) : undefined,
-        deliveryFee: deliveryFee.toFixed(2),
-        commission,
       });
       if (result.success) {
         setOrderId(result.order.id);
@@ -137,7 +120,8 @@ export default function Cart() {
         </div>
         <h1 className="text-2xl font-bold text-gray-800 mb-2">Pedido confirmado!</h1>
         <p className="text-gray-500 text-sm mb-6">
-          Tu pedido #{orderId} ha sido recibido y esta siendo preparado.
+          Tu pedido #{orderId} fue recibido.
+          {paymentMethod === "transfer" && " Pagás por transferencia al repartidor cuando te entregue el pedido."}
         </p>
         <div className="w-full space-y-3">
           <button
@@ -254,6 +238,7 @@ export default function Cart() {
         <div className="flex gap-2">
           <button
             onClick={() => setPaymentMethod("cash")}
+            aria-pressed={paymentMethod === "cash"}
             className={`flex-1 h-11 flex items-center justify-center gap-2 rounded-xl border-2 text-xs font-bold transition-all ${
               paymentMethod === "cash"
                 ? "border-[#2E7D32] bg-green-50 text-[#2E7D32]"
@@ -265,6 +250,7 @@ export default function Cart() {
           </button>
           <button
             onClick={() => setPaymentMethod("transfer")}
+            aria-pressed={paymentMethod === "transfer"}
             className={`flex-1 h-11 flex items-center justify-center gap-2 rounded-xl border-2 text-xs font-bold transition-all ${
               paymentMethod === "transfer"
                 ? "border-[#2E7D32] bg-green-50 text-[#2E7D32]"
@@ -383,28 +369,16 @@ export default function Cart() {
 
             {paymentMethod === "transfer" && (
               <div className="mt-4 p-3 bg-green-50 rounded-xl border border-green-200">
-                <h3 className="text-sm font-semibold text-gray-800 mb-2">Datos de Transferencia</h3>
-                <p className="text-xs text-gray-600 mb-3 whitespace-pre-wrap">
-                  {settings.bank_transfer_info || "Consultar datos bancarios con soporte."}
+                <h3 className="text-sm font-semibold text-gray-800 mb-1">Transferencia al repartidor</h3>
+                <p className="text-xs text-gray-600">
+                  Pagás al repartidor asignado cuando recibas tu pedido. Él te indica a qué alias o cuenta transferir. No hace falta subir un comprobante para confirmar el pedido.
                 </p>
-                <div>
-                  <label className="text-[10px] lg:text-xs font-medium text-gray-700 block mb-1">
-                    Adjuntar comprobante *
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="w-full text-xs file:mr-4 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-green-100 file:text-[#2E7D32] hover:file:bg-green-200"
-                  />
-                  {paymentReceipt && <p className="text-xs text-[#2E7D32] mt-2 font-medium">✓ Comprobante listo</p>}
-                </div>
               </div>
             )}
 
             <button
               onClick={confirmOrder}
-              disabled={loading || !getDeliveryAddress().trim() || (paymentMethod === "transfer" && !paymentReceipt)}
+              disabled={loading || !getDeliveryAddress().trim()}
               className="w-full h-12 mt-4 bg-[#2E7D32] text-white font-medium rounded-xl hover:bg-[#1B5E20] transition-all disabled:opacity-50 touch-target"
             >
               {loading ? "Procesando..." : "Confirmar pedido"}

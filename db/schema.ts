@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   pgTable,
   pgEnum,
@@ -9,6 +10,9 @@ import {
   integer,
   bigint,
   boolean,
+  unique,
+  index,
+  check,
 } from "drizzle-orm/pg-core";
 
 export const roleEnum = pgEnum("role", ["user", "admin", "merchant"]);
@@ -61,6 +65,19 @@ export const users = pgTable("users", {
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
+
+// Separate workforce accounts never enter owner/admin/merchant authentication.
+export const commercialTeam = pgTable("commercial_team", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 150 }).notNull(),
+  email: varchar("email", { length: 320 }).notNull().unique(),
+  passwordHash: varchar("password_hash", { length: 255 }).notNull(),
+  active: boolean("active").default(true).notNull(),
+  sessionVersion: integer("session_version").default(0).notNull(),
+  failedAttempts: integer("failed_attempts").default(0).notNull(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 // ============= CUSTOMERS (Phone-based auth) =============
 export const customers = pgTable("customers", {
@@ -119,6 +136,7 @@ export const commerces = pgTable("commerces", {
   categoryId: bigint("category_id", { mode: "number" }).notNull().references(() => categories.id),
   address: text("address").notNull(),
   phone: varchar("phone", { length: 20 }).notNull(),
+  whatsapp: varchar("whatsapp", { length: 20 }),
   email: varchar("email", { length: 200 }),
   minOrder: numeric("min_order", { precision: 10, scale: 2 }).default("0.00"),
   deliveryTime: varchar("delivery_time", { length: 50 }),
@@ -167,6 +185,7 @@ export const orders = pgTable("orders", {
   commission: numeric("commission", { precision: 10, scale: 2 }).default("0.00"),
   total: numeric("total", { precision: 10, scale: 2 }).notNull(),
   paymentMethod: paymentMethodEnum("payment_method").default("cash").notNull(),
+  transferRecipient: varchar("transfer_recipient", { length: 12 }).$type<"driver">(),
   paymentReceipt: text("payment_receipt"),
   deliveryAddress: text("delivery_address").notNull(),
   customerPhone: varchar("customer_phone", { length: 20 }),
@@ -240,6 +259,28 @@ export const driverEarnings = pgTable("driver_earnings", {
   date: varchar("date", { length: 10 }).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+// ============= COMMISSIONS LEDGER =============
+export const commissionEntries = pgTable("commission_entries", {
+  id: serial("id").primaryKey(),
+  orderId: bigint("order_id", { mode: "number" }).notNull().references(() => orders.id, { onDelete: "restrict" }),
+  partyType: varchar("party_type", { length: 10 }).$type<"commerce" | "driver">().notNull(),
+  partyId: bigint("party_id", { mode: "number" }).notNull(),
+  partyName: varchar("party_name", { length: 255 }).notNull(),
+  direction: varchar("direction", { length: 10 }).$type<"collect" | "pay">().notNull(),
+  amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+  deliveredAt: timestamp("delivered_at").notNull(),
+  settled: boolean("settled").default(false).notNull(),
+  settledAt: timestamp("settled_at"),
+  settledBy: bigint("settled_by", { mode: "number" }).references(() => users.id, { onDelete: "set null" }),
+}, (table) => [
+  unique("commission_entries_order_party").on(table.orderId, table.partyType, table.partyId),
+  check("commission_entries_party_type_check", sql`${table.partyType} IN ('commerce', 'driver')`),
+  check("commission_entries_direction_check", sql`${table.direction} IN ('collect', 'pay')`),
+  check("commission_entries_amount_check", sql`${table.amount} > 0`),
+  index("commission_entries_party_balance").on(table.partyType, table.partyId, table.settled),
+  index("commission_entries_delivered_at").on(table.deliveredAt),
+]);
 
 // ============= APP SETTINGS =============
 export const appSettings = pgTable("app_settings", {

@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router";
 import {
-  LayoutDashboard, ShoppingBag, Store, Truck, Package, Settings, LogOut,
+  LayoutDashboard, ShoppingBag, Store, Truck, Package, Settings, LogOut, Ellipsis, Percent, UsersRound,
 } from "lucide-react";
 import { trpcMutate } from "@/hooks/useDeliveryData";
 
@@ -10,13 +10,20 @@ const navItems = [
   { icon: Store, label: "Comercios", path: "/admin/commerces" },
   { icon: Truck, label: "Repartidores", path: "/admin/drivers" },
   { icon: ShoppingBag, label: "Pedidos", path: "/admin/orders" },
+  { icon: Percent, label: "Comisiones", path: "/admin/commissions" },
+  { icon: UsersRound, label: "Equipo comercial", path: "/admin/equipo-comercial" },
   { icon: Package, label: "Productos", path: "/admin/products" },
   { icon: Settings, label: "Config", path: "/admin/settings" },
 ];
 
+const mobilePrimary = navItems.slice(0, 4);
+const mobileMore = navItems.slice(4);
+
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const onMorePage = mobileMore.some((item) => item.path === location.pathname);
 
   const handleLogout = async () => {
     await trpcMutate("login.logout", {}).catch(() => {});
@@ -74,9 +81,38 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         {children}
       </main>
 
+      {moreOpen && (
+        <div className="lg:hidden fixed inset-0 z-40 flex items-end justify-center bg-black/30 p-3 pb-[max(4.8rem,env(safe-area-inset-bottom))]" onClick={() => setMoreOpen(false)}>
+          <div
+            id="admin-mobile-more"
+            className="w-full max-w-md rounded-xl bg-white p-3 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => { if (event.key === "Escape") setMoreOpen(false); }}
+          >
+            <div className="flex items-center justify-between px-2 py-1">
+              <p className="font-bold text-gray-900">Más del panel</p>
+              <button autoFocus type="button" className="min-h-11 px-2 text-sm text-gray-600" onClick={() => setMoreOpen(false)}>Cerrar</button>
+            </div>
+            {mobileMore.map((item) => (
+              <button
+                key={item.path}
+                type="button"
+                aria-current={location.pathname === item.path ? "page" : undefined}
+                className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left text-sm font-semibold text-gray-700 hover:bg-gray-100"
+                onClick={() => { setMoreOpen(false); navigate(item.path); }}
+              >
+                <item.icon className="h-5 w-5 text-[#2E7D32]" />
+                {item.label}
+              </button>
+            ))}
+            <button type="button" className="min-h-11 px-2 text-sm font-semibold text-red-600" onClick={handleLogout}>Cerrar sesión</button>
+          </div>
+        </div>
+      )}
+
       {/* Bottom nav — mobile */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-gray-200 flex items-center justify-around px-1 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom,6px))] z-30 shadow-lg">
-        {navItems.map((item) => {
+        {mobilePrimary.map((item) => {
           const isActive = location.pathname === item.path;
           return (
             <button
@@ -95,6 +131,16 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-expanded={moreOpen}
+          aria-controls={moreOpen ? "admin-mobile-more" : undefined}
+          className={`flex min-h-[44px] flex-1 max-w-[54px] flex-col items-center justify-center gap-0.5 px-0.5 py-1 ${onMorePage ? "font-bold text-[#2E7D32]" : "text-gray-500"}`}
+          onClick={() => setMoreOpen(true)}
+        >
+          <Ellipsis className="h-5 w-5" />
+          <span className="text-[9px]">Más</span>
+        </button>
       </nav>
     </div>
   );

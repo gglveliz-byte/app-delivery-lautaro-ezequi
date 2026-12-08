@@ -301,7 +301,7 @@ export default function OrderTracking() {
 
   const isDelivered = order?.status === "delivered";
   const isCancelled = order?.status === "cancelled";
-  const isPaymentRejected = order?.status === "payment_rejected";
+  const isPaymentRejected = order?.status === "payment_rejected" && order?.transferRecipient !== "driver";
   const hasDriver = !!order?.driver;
 
   // Auto-redirect to /home after 5s on delivery
@@ -520,6 +520,11 @@ export default function OrderTracking() {
               </div>
             ))}
           </div>
+          {order.transferRecipient === "driver" && !isDelivered && !isCancelled && (
+            <p className="mt-3 rounded-lg bg-green-50 p-2.5 text-xs text-gray-700">
+              Transferí al repartidor asignado al recibir tu pedido. Él te indicará su alias o cuenta.
+            </p>
+          )}
           <div className="border-t border-gray-100 mt-3 pt-3 space-y-1">
             <div className="flex justify-between text-sm text-gray-600">
               <span>Subtotal</span>
@@ -530,8 +535,10 @@ export default function OrderTracking() {
               <span>${order.deliveryFee}</span>
             </div>
             <div className="flex justify-between text-sm text-gray-600">
-              <span>Comision</span>
-              <span>${order.commission}</span>
+              <span>Forma de pago</span>
+              <span>{order.paymentMethod === "transfer"
+                ? (order.transferRecipient === "driver" ? "Transferencia al repartidor" : "Transferencia")
+                : "Efectivo"}</span>
             </div>
             <div className="flex justify-between text-base font-bold text-gray-800 pt-1 border-t border-gray-100">
               <span>Total</span>

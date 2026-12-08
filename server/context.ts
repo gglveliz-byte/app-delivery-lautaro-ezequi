@@ -9,6 +9,7 @@ import { customers, users, drivers } from "@db/schema";
 import { eq, and } from "drizzle-orm";
 import { getSessionCookieOptions } from "./lib/cookies";
 import * as cookie from "cookie";
+import { getCommercialSession, type CommercialSession } from "./commercial-auth";
 
 function serializeCookie(name: string, value: string, opts: Record<string, string | number | boolean | Date>): string {
   let str = `${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
@@ -28,6 +29,7 @@ export type TrpcContext = {
   admin?: User;
   driver?: Driver;
   merchant?: User;
+  commercial?: CommercialSession;
 };
 
 async function getCustomerFromCookie(headers: Headers, resHeaders: Headers): Promise<Customer | null> {
@@ -152,5 +154,6 @@ export async function createContext(
     ctx.driver = await getDriverFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
     ctx.merchant = await getMerchantFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
   } catch {}
+  try { ctx.commercial = await getCommercialSession(opts.req.headers); } catch {}
   return ctx;
 }

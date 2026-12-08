@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, Package, CheckCircle, XCircle, Clock, List, BarChart3, User } from "lucide-react";
 import { trpc } from "@/providers/trpc";
@@ -18,7 +19,7 @@ export default function DriverHistory() {
     cancelled: "Cancelado",
   };
 
-  const statusIcon: Record<string, JSX.Element> = {
+  const statusIcon: Record<string, ReactElement> = {
     delivered: <CheckCircle className="w-4 h-4 text-green-600" />,
     cancelled: <XCircle className="w-4 h-4 text-red-500" />,
   };
@@ -61,6 +62,11 @@ export default function DriverHistory() {
                 </div>
               </div>
               <p className="text-xs text-gray-500 truncate mb-1">{order.deliveryAddress}</p>
+              <p className="mb-1 text-xs font-medium text-gray-600">
+                {order.paymentMethod === "cash" ? "Efectivo"
+                  : order.transferRecipient === "driver" ? "Transferencia al repartidor"
+                    : "Transferencia a la administración"}
+              </p>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1 text-xs text-gray-400">
                   <Clock className="w-3 h-3" />

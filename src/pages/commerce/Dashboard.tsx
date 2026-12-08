@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import {
   ShoppingBag, Package, BarChart3,
   TrendingUp, ChevronRight, DollarSign,
-  Star, Plus, Store, Clock, ArrowRight,
+  Plus, Store, ArrowRight,
   Power
 } from "lucide-react";
 import {
@@ -15,6 +15,8 @@ import {
   useCommerceOrders,
 } from "@/hooks/useDeliveryData";
 import CommerceLayout from "@/components/CommerceLayout";
+import { trpc } from "@/providers/trpc";
+import { useCommerceEvents } from "@/hooks/useOrderEvents";
 
 export default function CommerceDashboard() {
   const navigate = useNavigate();
@@ -22,6 +24,12 @@ export default function CommerceDashboard() {
   const { commerceId } = useMerchantCommerceId();
   const { data: products = [] } = useProductsByCommerce(commerceId || 0);
   const { data: stats } = useCommerceStats(commerceId || 0);
+  const utils = trpc.useUtils();
+  const balance = trpc.commerce.commissionBalance.useQuery(
+    { id: commerceId ?? 0 },
+    { enabled: Boolean(commerceId), refetchInterval: 15_000 },
+  );
+  useCommerceEvents(commerceId ?? undefined, utils);
   const { data: commerce } = useCommerce(commerceId || 0);
   const { data: orders = [] } = useCommerceOrders(commerceId || 0);
   const toggleCommerceStatus = useToggleCommerceStatus(commerceId || 0);
@@ -155,18 +163,23 @@ export default function CommerceDashboard() {
           <div className="bg-white rounded-2xl min-[380px]:rounded-3xl border border-slate-200/80 p-3.5 min-[380px]:p-4.5 shadow-2xs hover:shadow-xs transition-shadow">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] min-[380px]:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Comisión Aplicada
+                Comisión pendiente
               </span>
               <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
                 <TrendingUp className="w-4 h-4" />
               </div>
             </div>
             <p className="text-xl min-[380px]:text-2xl font-black text-slate-800 tracking-tight">
-              ${stats?.totalCommission ? stats.totalCommission.toFixed(2) : "0.00"}
+              {balance.data ? `$${Number(balance.data.pending).toFixed(2)}` : "—"}
             </p>
             <p className="text-[10px] text-slate-400 mt-1 truncate">
-              Liquidación de plataforma
+              {balance.isError ? "No se pudo cargar el saldo" : "Pendiente de saldar con Ya Llega"}
             </p>
+            {balance.data && Number(balance.data.receivable) > 0 && (
+              <p className="mt-1 text-xs text-slate-500">
+                Transferencias anteriores por recibir: ${Number(balance.data.receivable).toFixed(2)}
+              </p>
+            )}
           </div>
 
         </div>

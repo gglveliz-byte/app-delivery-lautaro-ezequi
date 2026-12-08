@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, DollarSign, TrendingUp, Clock, Bike, Loader2 } from "lucide-react";
 import { trpc } from "@/providers/trpc";
+import { useDriverEvents } from "@/hooks/useOrderEvents";
 
 export default function DriverEarnings() {
   const navigate = useNavigate();
@@ -24,6 +25,13 @@ export default function DriverEarnings() {
     { id: driverId! },
     { enabled: !!driverId }
   );
+
+  const utils = trpc.useUtils();
+  const balance = trpc.driver.commissionBalance.useQuery(undefined, {
+    enabled: Boolean(driverId),
+    refetchInterval: 15_000,
+  });
+  useDriverEvents(driverId ?? undefined, utils);
 
   const dailyHistory = useMemo(() => {
     if (!earnings || earnings.length === 0) return [];
@@ -107,6 +115,19 @@ export default function DriverEarnings() {
             <TrendingUp className="w-3 h-3" />
             <span>Ganancias acumuladas</span>
           </div>
+        </div>
+      </div>
+
+      <div className="px-4 mt-4">
+        <div className="bg-white rounded-xl card-shadow p-5">
+          <p className="text-sm text-gray-500 mb-1">Comisión pendiente con Ya Llega</p>
+          <p className="text-2xl font-bold text-gray-800">
+            {balance.data ? `$${Number(balance.data.pending).toFixed(2)}` : "—"}
+          </p>
+          {balance.isError && <p className="text-xs text-red-700 mt-1">No se pudo cargar el saldo.</p>}
+          {balance.data && Number(balance.data.receivable) > 0 && (
+            <p className="text-xs text-gray-500 mt-1">Transferencias anteriores por recibir: ${Number(balance.data.receivable).toFixed(2)}</p>
+          )}
         </div>
       </div>
 

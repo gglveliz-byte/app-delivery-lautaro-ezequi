@@ -303,6 +303,22 @@ export default function DriverOrder() {
       <div className="px-4 mt-4">
         <div className="bg-white rounded-xl card-shadow p-4">
           <h3 className="text-sm font-semibold text-gray-800 mb-3">Detalles</h3>
+          <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
+            <p className="font-semibold text-gray-800">
+              {order.paymentMethod === "cash" ? "Pago en efectivo"
+                : order.transferRecipient === "driver" ? "Transferencia a tu cuenta"
+                  : "Transferencia a la administración"}
+            </p>
+            {order.paymentMethod === "cash" || order.transferRecipient === "driver" ? (
+              <p className="mt-0.5 text-xs text-gray-600">
+                {order.status === "delivered" || order.status === "cancelled" ? "Total del pedido" : "Total a cobrar"}: ${order.total}
+                {order.transferRecipient === "driver" && order.status !== "delivered" && order.status !== "cancelled" &&
+                  ". Compartí tu alias o cuenta y verificá que recibiste el importe."}
+              </p>
+            ) : (
+              <p className="mt-0.5 text-xs text-gray-600">Transferencia anterior: no vuelvas a cobrarle al cliente.</p>
+            )}
+          </div>
           <div className="space-y-3">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 bg-green-100 rounded-lg flex items-center justify-center flex-shrink-0">
