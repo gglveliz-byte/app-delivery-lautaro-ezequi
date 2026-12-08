@@ -1,9 +1,13 @@
 import { z } from "zod";
-import { createRouter, publicQuery, customerQuery, merchantQuery } from "./middleware";
+import { TRPCError } from "@trpc/server";
+import { createRouter, publicQuery, customerQuery, merchantQuery, driverQuery, adminQuery } from "./middleware";
 import { getDb } from "./queries/connection";
-import { orders, orderItems, orderStatusHistory, products, drivers, commerces, customers, driverEarnings, orderCommerceStatus } from "@db/schema";
+import { orders, orderItems, orderStatusHistory, products, drivers, commerces, customers, driverEarnings, orderCommerceStatus, appSettings } from "@db/schema";
+import type { Order } from "@db/schema";
 import { eq, and, desc, sql, inArray } from "drizzle-orm";
 import { emit } from "./events";
+import { markOrderCommerceReady } from "./order-readiness";
+import { orderForParticipants, newOrderPayment, needsLegacyTransferApproval } from "./order-payment";
 
 export const orderRouter = createRouter({
   create: customerQuery
@@ -16,14 +20,12 @@ export const orderRouter = createRouter({
             commerceId: z.number(),
             quantity: z.number().positive(),
           })
-        ),
-        deliveryAddress: z.string(),
+        ).min(1),
+        deliveryAddress: z.string().trim().min(3).max(500),
+        deliveryLocation: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
         customerPhone: z.string(),
         paymentMethod: z.enum(["cash", "transfer"]),
-        paymentReceipt: z.string().optional(),
         notes: z.string().optional(),
-        deliveryFee: z.string().default("2.50"),
-        commission: z.string().default("0.00"),
       })
     )
     .mutation(async ({ input, ctx }) => {
@@ -32,7 +34,7 @@ export const orderRouter = createRouter({
       }
       const db = getDb();
 
-      let subtotal = 0;
+      let subtotalCents = 0;
       const itemsData: Array<{
         productId: number;
         commerceId: number;
@@ -48,32 +50,56 @@ export const orderRouter = createRouter({
         if (product.length === 0) {
           throw new Error(`Producto no encontrado: ID ${item.productId}`);
         }
+        if (product[0].commerceId !== item.commerceId) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "El producto no pertenece a ese comercio." });
+        }
+        if (product[0].isAvailable !== "yes") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Un producto del carrito ya no está disponible." });
+        }
         const unitPrice = parseFloat(product[0].price);
-        const total = unitPrice * item.quantity;
-        subtotal += total;
+        const lineCents = Math.round(unitPrice * item.quantity * 100);
+        subtotalCents += lineCents;
         itemsData.push({
           productId: item.productId,
           commerceId: item.commerceId,
           productName: product[0].name,
           quantity: item.quantity,
           unitPrice: product[0].price,
-          total: total.toFixed(2),
+          total: (lineCents / 100).toFixed(2),
         });
       }
 
-      const total = subtotal + parseFloat(input.deliveryFee);
+      const commissionRows = await db.select({ id: commerces.id, rate: commerces.commissionRate, status: commerces.status, isOpen: commerces.isOpen })
+        .from(commerces).where(inArray(commerces.id, commerceIds));
+      if (commissionRows.length !== commerceIds.length || commissionRows.some((shop) => shop.status !== "active" || shop.isOpen !== "open")) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Uno de los comercios ya no está aceptando pedidos." });
+      }
+      const commerceSubtotals = new Map<number, number>();
+      for (const item of itemsData) {
+        commerceSubtotals.set(item.commerceId, (commerceSubtotals.get(item.commerceId) ?? 0) +
+          Math.round(Number(item.total) * 100));
+      }
+      const commissionCents = commissionRows.reduce((sum, commerce) => sum +
+        Math.round((commerceSubtotals.get(commerce.id) ?? 0) * Number(commerce.rate ?? "10") / 100), 0);
+      const [feeSetting] = await db.select({ value: appSettings.value }).from(appSettings)
+        .where(eq(appSettings.key, "delivery_fee")).limit(1);
+      const configuredFee = Number.parseFloat(feeSetting?.value ?? "");
+      const deliveryFeeCents = Number.isFinite(configuredFee) && configuredFee >= 0
+        ? Math.round(configuredFee * 100)
+        : 250;
+      const payment = newOrderPayment(input.paymentMethod);
 
       const result = await db.transaction(async (tx) => {
         const [newOrder] = await tx.insert(orders).values({
           customerId: input.customerId,
-          status: input.paymentMethod === "transfer" ? "pending_payment" : "received",
-          subtotal: subtotal.toFixed(2),
-          deliveryFee: input.deliveryFee,
-          commission: input.commission,
-          total: total.toFixed(2),
-          paymentMethod: input.paymentMethod,
-          paymentReceipt: input.paymentReceipt,
+          ...payment,
+          subtotal: (subtotalCents / 100).toFixed(2),
+          deliveryFee: (deliveryFeeCents / 100).toFixed(2),
+          commission: (commissionCents / 100).toFixed(2),
+          total: ((subtotalCents + deliveryFeeCents) / 100).toFixed(2),
           deliveryAddress: input.deliveryAddress,
+          deliveryLat: input.deliveryLocation?.lat.toFixed(8),
+          deliveryLng: input.deliveryLocation?.lng.toFixed(8),
           customerPhone: input.customerPhone,
           notes: input.notes,
         }).returning();
@@ -94,8 +120,8 @@ export const orderRouter = createRouter({
 
         await tx.insert(orderStatusHistory).values({
           orderId,
-          status: input.paymentMethod === "transfer" ? "pending_payment" : "received",
-          notes: input.paymentMethod === "transfer" ? "Pendiente de validación de pago" : "Pedido recibido",
+          status: payment.status,
+          notes: "Pedido recibido",
         });
 
         // Create per-commerce status rows (preparing by default)
@@ -111,23 +137,29 @@ export const orderRouter = createRouter({
       });
 
       // Emit SSE events to notify commerces about new order
-      if (input.paymentMethod !== "transfer") {
-        commerceIds.forEach(cId => {
-          emit(`commerce:${cId}`, { type: "new_order", orderId: result.id });
-        });
-      }
+      commerceIds.forEach(cId => {
+        emit(`commerce:${cId}`, { type: "new_order", orderId: result.id });
+      });
 
       emit("admin:dashboard", { type: "dashboard_update" });
 
-      return { success: true, order: result };
+      return { success: true, order: orderForParticipants(result) };
     }),
 
   getById: publicQuery
     .input(z.object({ id: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      if (!ctx.customer && !ctx.driver && !ctx.admin) {
+        throw new TRPCError({ code: "UNAUTHORIZED" });
+      }
       const db = getDb();
       const order = await db.select().from(orders).where(eq(orders.id, input.id));
-      if (order.length === 0) return null;
+      const current = order[0];
+      if (!current) return null;
+      if (!(ctx.admin?.role === "admin" || current.customerId === ctx.customer?.id ||
+        (ctx.driver && current.driverId === ctx.driver.id))) {
+        return null;
+      }
       const items = await db.select().from(orderItems).where(eq(orderItems.orderId, input.id));
       const history = await db
         .select()
@@ -153,7 +185,11 @@ export const orderRouter = createRouter({
           })
           .from(drivers)
           .where(eq(drivers.id, order[0].driverId));
-        if (driverResult.length > 0) driver = driverResult[0];
+        if (driverResult.length > 0) {
+          const finalStatus = current.status === "delivered" || current.status === "cancelled";
+          const hidePosition = finalStatus && !ctx.admin && !ctx.driver;
+          driver = hidePosition ? { ...driverResult[0], currentLat: null, currentLng: null } : driverResult[0];
+        }
       }
 
       const commerceIds = [...new Set(items.map((i) => i.commerceId))];
@@ -170,32 +206,30 @@ export const orderRouter = createRouter({
         status: commerceStatuses.find(cs => cs.commerceId === c.id)?.status || "preparing",
       }));
 
-      return { ...order[0], items, history, driver, commerces: commercesWithStatus, commerceStatuses };
+      return { ...orderForParticipants(current), items, history, driver, commerces: commercesWithStatus, commerceStatuses };
     }),
 
-  getByCustomer: publicQuery
+  getByCustomer: customerQuery
     .input(z.object({ customerId: z.number() }))
-    .query(async ({ input }) => {
-      const db = getDb();
-      return db
-        .select()
-        .from(orders)
+    .query(async ({ input, ctx }) => {
+      if (input.customerId !== ctx.customer!.id) throw new TRPCError({ code: "FORBIDDEN" });
+      const rows = await getDb().select().from(orders)
         .where(eq(orders.customerId, input.customerId))
         .orderBy(desc(orders.createdAt));
+      return rows.map(orderForParticipants);
     }),
 
-  getByDriver: publicQuery
+  getByDriver: driverQuery
     .input(z.object({ driverId: z.number() }))
-    .query(async ({ input }) => {
-      const db = getDb();
-      return db
-        .select()
-        .from(orders)
+    .query(async ({ input, ctx }) => {
+      if (input.driverId !== ctx.driver!.id) throw new TRPCError({ code: "FORBIDDEN" });
+      const rows = await getDb().select().from(orders)
         .where(eq(orders.driverId, input.driverId))
         .orderBy(desc(orders.createdAt));
+      return rows.map(orderForParticipants);
     }),
 
-  getAvailableForDriver: publicQuery.query(async () => {
+  getAvailableForDriver: driverQuery.query(async () => {
     const db = getDb();
     const availableOrders = await db
       .select({
@@ -204,9 +238,9 @@ export const orderRouter = createRouter({
         status: orders.status,
         subtotal: orders.subtotal,
         deliveryFee: orders.deliveryFee,
-        commission: orders.commission,
         total: orders.total,
         paymentMethod: orders.paymentMethod,
+        transferRecipient: orders.transferRecipient,
         deliveryAddress: orders.deliveryAddress,
         customerPhone: orders.customerPhone,
         notes: orders.notes,
@@ -257,19 +291,33 @@ export const orderRouter = createRouter({
         notes: z.string().optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
+      if (!ctx.driver && !ctx.merchant) throw new TRPCError({ code: "UNAUTHORIZED" });
       const db = getDb();
 
       const result = await db.transaction(async (tx) => {
-        const updateData: any = { status: input.status, updatedAt: new Date() };
-        if (input.driverId && input.status !== "delivered") updateData.driverId = input.driverId;
+        const [order] = await tx.select().from(orders).where(eq(orders.id, input.id)).for("update");
+        if (!order) throw new TRPCError({ code: "NOT_FOUND" });
+        const driverTransition = ctx.driver && input.driverId === ctx.driver.id &&
+          order.driverId === ctx.driver.id && (
+            (order.status === "picked_up" && input.status === "on_the_way") ||
+            (order.status === "on_the_way" && input.status === "delivered")
+          );
+        let merchantTransition = false;
+        if (ctx.merchant && !input.driverId && order.status === "received" &&
+          (input.status === "preparing" || input.status === "cancelled")) {
+          const [managed] = await tx.select({ commerceId: orderItems.commerceId })
+            .from(orderItems).innerJoin(commerces, eq(commerces.id, orderItems.commerceId))
+            .where(and(eq(orderItems.orderId, input.id), eq(commerces.merchantUserId, ctx.merchant.id))).limit(1);
+          merchantTransition = !!managed;
+        }
+        if (!driverTransition && !merchantTransition) throw new TRPCError({ code: "FORBIDDEN" });
+
+        const updateData: Partial<Order> = { status: input.status, updatedAt: new Date() };
 
         if (input.status === "delivered" && input.driverId) {
-          const current = await tx.select().from(orders).where(eq(orders.id, input.id));
-          const order = current[0];
-          if (order && order.deliveryFee) {
-            const driverResult = await tx.select().from(drivers).where(eq(drivers.id, input.driverId));
-            const driver = driverResult[0];
+          if (order.deliveryFee) {
+            const driver = ctx.driver;
             const commissionRate = parseFloat(driver?.commissionRate || "80.00");
             const driverShare = parseFloat(order.deliveryFee) * (commissionRate / 100);
 
@@ -295,108 +343,26 @@ export const orderRouter = createRouter({
           notes: input.notes || `Estado actualizado a ${input.status}`,
         });
 
-        if (input.driverId && input.status !== "delivered") {
-          await tx.update(drivers).set({ status: "busy" }).where(eq(drivers.id, input.driverId));
-        }
-
         const updated = await tx.select().from(orders).where(eq(orders.id, input.id));
 
         return updated[0];
       });
 
-      // If status changed to received (e.g. from pending_payment), we must wake up the commerces
-      if (input.status === "received") {
-        const orderItemsList = await db.select().from(orderItems).where(eq(orderItems.orderId, input.id));
-        const cIds = [...new Set(orderItemsList.map(i => i.commerceId))];
-        cIds.forEach(cId => {
-          emit(`commerce:${cId}`, { type: "new_order", orderId: input.id });
-        });
-      }
-
-      // Emit SSE event to notify order status change
       emit(`order:${input.id}`, { type: "status_update", status: input.status, driverId: input.driverId });
-
       emit("admin:dashboard", { type: "dashboard_update" });
 
-      // Notify online drivers when order is ready for pickup
-      if (input.status === "ready_for_pickup") {
-        const onlineDrivers = await db.select({ id: drivers.id }).from(drivers).where(eq(drivers.status, "online"));
-        onlineDrivers.forEach((driver) => {
-          emit(`driver:${driver.id}`, { type: "new_available", orderId: input.id });
-        });
-      }
-
-      return result;
+      return orderForParticipants(result);
     }),
 
-  markCommerceReady: merchantQuery
-    .input(z.object({ orderId: z.number(), commerceId: z.number() }))
-    .mutation(async ({ input, ctx }) => {
-      const db = getDb();
+  markCommerceReady: markOrderCommerceReady,
 
-      // Verify the commerce owns items in this order
-      const orderItemsResult = await db
-        .select()
-        .from(orderItems)
-        .where(and(eq(orderItems.orderId, input.orderId), eq(orderItems.commerceId, input.commerceId)));
-
-      if (orderItemsResult.length === 0) {
-        throw new Error("Este comercio no tiene items en este pedido");
-      }
-
-      // Update the commerce status to ready_for_pickup
-      const result = await db.transaction(async (tx) => {
-        await tx
-          .update(orderCommerceStatus)
-          .set({ status: "ready_for_pickup", updatedAt: new Date() })
-          .where(and(eq(orderCommerceStatus.orderId, input.orderId), eq(orderCommerceStatus.commerceId, input.commerceId)));
-
-        // Check if all commerces for this order are ready
-        const allStatuses = await tx
-          .select()
-          .from(orderCommerceStatus)
-          .where(eq(orderCommerceStatus.orderId, input.orderId));
-
-        const allReady = allStatuses.every(s => s.status === "ready_for_pickup");
-
-        if (allReady) {
-          // Update order status to ready_for_pickup
-          await tx
-            .update(orders)
-            .set({ status: "ready_for_pickup", updatedAt: new Date() })
-            .where(eq(orders.id, input.orderId));
-
-          await tx.insert(orderStatusHistory).values({
-            orderId: input.orderId,
-            status: "ready_for_pickup",
-            notes: "Todos los comercios listos para retirar",
-          });
-        }
-
-        return { allReady };
-      });
-
-      if (result.allReady) {
-        // Notify online drivers
-        const onlineDrivers = await db.select({ id: drivers.id }).from(drivers).where(eq(drivers.status, "online"));
-        onlineDrivers.forEach((driver) => {
-          emit(`driver:${driver.id}`, { type: "new_available", orderId: input.orderId });
-        });
-
-        emit(`order:${input.orderId}`, { type: "status_update", status: "ready_for_pickup" });
-      }
-
-      // Emit commerce ready event
-      emit(`commerce:${input.commerceId}`, { type: "commerce_ready", orderId: input.orderId });
-      emit(`order:${input.orderId}`, { type: "commerce_ready", commerceId: input.commerceId });
-
-      return result;
-    }),
-
-  getCommerceOrders: publicQuery
+  getCommerceOrders: merchantQuery
     .input(z.object({ commerceId: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       const db = getDb();
+      const [commerce] = await db.select().from(commerces)
+        .where(and(eq(commerces.id, input.commerceId), eq(commerces.merchantUserId, ctx.merchant!.id)));
+      if (!commerce) throw new TRPCError({ code: "FORBIDDEN" });
       const items = await db
         .select()
         .from(orderItems)
@@ -406,8 +372,8 @@ export const orderRouter = createRouter({
       const orderIds = [...new Set(items.map(i => i.orderId))];
       const result = [];
       
-      const [commerce] = await db.select().from(commerces).where(eq(commerces.id, input.commerceId));
-      const commissionRate = parseFloat(commerce?.commissionRate || "10");
+      if (orderIds.length === 0) return [];
+      const commissionRate = parseFloat(commerce.commissionRate || "10");
 
       // Get per-commerce statuses for these orders
       const commerceStatuses = await db
@@ -417,7 +383,7 @@ export const orderRouter = createRouter({
 
       for (const oid of orderIds) {
         const order = await db.select().from(orders).where(eq(orders.id, oid));
-        if (order.length > 0 && order[0].status !== "pending_payment") {
+        if (order.length > 0 && !["pending_payment", "payment_rejected"].includes(order[0].status)) {
           const orderItemsForOrder = items.filter(i => i.orderId === oid);
           const commerceTotal = orderItemsForOrder.reduce((sum, i) => sum + parseFloat(i.total), 0);
           const commerceCommission = (commerceTotal * commissionRate / 100).toFixed(2);
@@ -431,11 +397,13 @@ export const orderRouter = createRouter({
           }
           // Find this commerce's status for this order
           const myCommerceStatus = commerceStatuses.find(cs => cs.orderId === oid && cs.commerceId === input.commerceId);
+          const { deliveryLat: _lat, deliveryLng: _lng, ...merchantOrder } = order[0];
           result.push({ 
-            ...order[0], 
+            ...merchantOrder,
             items: orderItemsForOrder, 
             customerName, 
-            myCommerceStatus: myCommerceStatus?.status || "preparing",
+            myCommerceStatus: order[0].status === "received"
+              ? "received" : myCommerceStatus?.status || "preparing",
             total: commerceTotal.toFixed(2),
             commerceCommission
           });
@@ -448,11 +416,12 @@ export const orderRouter = createRouter({
     .input(z.object({ orderId: z.number(), receipt: z.string() }))
     .mutation(async ({ input, ctx }) => {
       const db = getDb();
-      const orderList = await db.select().from(orders).where(eq(orders.id, input.orderId));
-      if (orderList.length === 0) throw new Error("Pedido no encontrado");
-      if (orderList[0].customerId !== ctx.customer!.id) throw new Error("No puedes modificar este pedido");
-      
       const result = await db.transaction(async (tx) => {
+        const [order] = await tx.select().from(orders).where(eq(orders.id, input.orderId)).for("update");
+        if (!order || order.customerId !== ctx.customer!.id) throw new TRPCError({ code: "NOT_FOUND" });
+        if (!needsLegacyTransferApproval(order) || order.status !== "payment_rejected") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Este pedido no admite comprobantes." });
+        }
         const updated = await tx.update(orders)
           .set({ 
             paymentReceipt: input.receipt, 
@@ -474,10 +443,10 @@ export const orderRouter = createRouter({
       emit(`order:${input.orderId}`, { type: "status_update", status: "pending_payment" });
       emit("admin:dashboard", { type: "dashboard_update" });
       
-      return result;
+      return orderForParticipants(result);
     }),
 
-  list: publicQuery.query(async () => {
+  list: adminQuery.query(async () => {
     const db = getDb();
     return db.select().from(orders).orderBy(desc(orders.createdAt));
   }),

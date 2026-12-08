@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { ArrowLeft, Lock, MapPin, Eye, Trash2, ShieldCheck, Globe, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowLeft, MapPin, Eye, Trash2, ShieldCheck, Globe, ChevronDown, ChevronUp } from "lucide-react";
 
 export default function PrivacyPolicy() {
   const navigate = useNavigate();

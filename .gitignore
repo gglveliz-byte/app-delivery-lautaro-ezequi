@@ -47,3 +47,6 @@ build/
 coverage/
 .nyc_output/
 .vercel
+
+# Local simulator evidence
+.simulator/

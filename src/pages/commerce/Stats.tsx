@@ -1,233 +1,108 @@
-import { useNavigate } from "react-router";
-import {
-  ArrowLeft, TrendingUp, ShoppingBag, DollarSign, Star,
-  Award, BarChart2
-} from "lucide-react";
+import { ShoppingBag, DollarSign, TrendingUp, BarChart3, Package } from "lucide-react";
 import { useCommerceStats, useMerchantCommerceId } from "@/hooks/useDeliveryData";
-import CommerceLayout from "@/components/CommerceLayout";
+import CommerceLayout, { CommerceHeading, commercePageClass } from "@/components/CommerceLayout";
+
+const formatMoney = (amount: unknown) => `$${Number(amount || 0).toFixed(2)}`;
 
 export default function CommerceStats() {
-  const navigate = useNavigate();
   const { commerceId } = useMerchantCommerceId();
   const { data: stats, loading } = useCommerceStats(commerceId || 0);
-
-  if (loading) {
-    return (
-      <CommerceLayout>
-        <div className="flex items-center justify-center min-h-[60vh]">
-          <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-        </div>
-      </CommerceLayout>
-    );
-  }
-
-  if (!stats) {
-    return (
-      <CommerceLayout>
-        <div className="flex items-center justify-center min-h-[60vh] text-center p-4">
-          <p className="text-xs text-slate-500">No se pudieron cargar las estadísticas del comercio.</p>
-        </div>
-      </CommerceLayout>
-    );
-  }
-
-  const maxSales = Math.max(...(stats.dailySales || []).map((d: any) => d.sales), 1);
-  const totalTopRevenue = (stats.topProducts || []).reduce(
-    (acc: number, p: any) => acc + (parseFloat(p.revenue) || 0),
-    0
-  );
+  const dailySales = (stats?.dailySales || []) as { day: string; sales: number }[];
+  const topProducts = (stats?.topProducts || []) as { name: string; sales: number; revenue: string | number }[];
+  const maxSales = Math.max(...dailySales.map(({ sales }) => sales), 1);
+  const totalTopRevenue = topProducts.reduce((sum, { revenue }) => sum + (Number(revenue) || 0), 0);
 
   return (
     <CommerceLayout>
-      <div className="px-4 min-[380px]:px-6 py-4 sm:py-6 max-w-5xl mx-auto space-y-4 min-[380px]:space-y-5">
-        
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 bg-white rounded-2xl min-[380px]:rounded-3xl p-3 min-[380px]:p-4.5 border border-slate-200/80 shadow-2xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => navigate("/commerce")}
-              className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors flex-shrink-0"
-              aria-label="Volver"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-sm min-[360px]:text-base font-extrabold text-slate-800 truncate">
-                Rendimiento & Métricas
-              </h1>
-              <p className="text-[10px] text-slate-400 truncate">
-                Balance de ventas y productos destacados
-              </p>
-            </div>
-          </div>
-        </div>
+      <div className={commercePageClass}>
+        <CommerceHeading title="Resumen de ventas" />
 
-        {/* 4 KPI Cards */}
-        <div className="grid grid-cols-1 min-[340px]:grid-cols-2 lg:grid-cols-4 gap-2.5 min-[380px]:gap-3.5">
-          
-          <div className="bg-white rounded-2xl min-[380px]:rounded-3xl border border-slate-200/80 p-3.5 min-[380px]:p-4.5 shadow-2xs">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] min-[360px]:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Ventas Totales
-              </span>
-              <div className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-                <DollarSign className="w-4 h-4" />
+        {loading ? (
+          <p role="status" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">Cargando estadísticas…</p>
+        ) : !stats ? (
+          <p role="alert" className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
+            No se pudieron cargar las estadísticas del comercio.
+          </p>
+        ) : (
+          <>
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-emerald-950 px-3 py-2.5 text-white sm:col-span-1 sm:block">
+                <dt className="flex items-center gap-1.5 text-xs font-semibold text-emerald-100">
+                  <DollarSign className="size-4 shrink-0" aria-hidden="true" /> Ventas brutas
+                </dt>
+                <dd className="min-w-0 break-words text-xl font-extrabold tabular-nums sm:mt-1">
+                  {formatMoney(stats.totalSales)}
+                </dd>
               </div>
-            </div>
-            <p className="text-lg min-[360px]:text-2xl font-black text-slate-800 tracking-tight">
-              ${stats.totalSales ? parseFloat(stats.totalSales).toFixed(2) : "0.00"}
-            </p>
-            <p className="text-[10px] text-emerald-600 font-medium mt-0.5">Ingresos brutos</p>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 min-[360px]:p-4 shadow-2xs">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] min-[360px]:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Pedidos Entregados
-              </span>
-              <div className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
-                <ShoppingBag className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="text-lg min-[360px]:text-2xl font-black text-slate-800 tracking-tight">
-              {stats.totalOrders || 0}
-            </p>
-            <p className="text-[10px] text-blue-600 font-medium mt-0.5">Completados con éxito</p>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 min-[360px]:p-4 shadow-2xs">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] min-[360px]:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Ticket Promedio
-              </span>
-              <div className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
-                <TrendingUp className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="text-lg min-[360px]:text-2xl font-black text-slate-800 tracking-tight">
-              ${stats.avgTicket ? parseFloat(stats.avgTicket).toFixed(2) : "0.00"}
-            </p>
-            <p className="text-[10px] text-purple-600 font-medium mt-0.5">Por cada pedido</p>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 min-[360px]:p-4 shadow-2xs">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] min-[360px]:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Catálogo
-              </span>
-              <div className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
-                <Star className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="text-lg min-[360px]:text-2xl font-black text-slate-800 tracking-tight">
-              {stats.totalProducts || 0}
-            </p>
-            <p className="text-[10px] text-amber-600 font-medium mt-0.5">Productos en carta</p>
-          </div>
-
-        </div>
-
-        {/* Daily Sales Bar Chart */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-3 min-[360px]:p-4 shadow-2xs">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xs min-[360px]:text-sm font-bold text-slate-800 flex items-center gap-1.5">
-              <BarChart2 className="w-4 h-4 text-emerald-600" />
-              Ventas por Día (Entregados)
-            </h2>
-            <span className="text-[10px] text-slate-400 font-medium">Últimos 7 días</span>
-          </div>
-
-          <div className="flex items-end justify-between gap-1.5 min-[360px]:gap-2 h-36 pt-4 pb-2 border-b border-slate-100">
-            {(stats.dailySales || []).map((d: any) => {
-              const heightPercent = Math.max((d.sales / maxSales) * 100, 4);
-              const hasSales = d.sales > 0;
-
-              return (
-                <div key={d.day} className="flex-1 flex flex-col items-center justify-end h-full group">
-                  {/* Amount label */}
-                  <span className="text-[8px] min-[360px]:text-[9px] font-bold text-slate-500 mb-1 truncate max-w-full">
-                    {hasSales ? `$${d.sales}` : "-"}
-                  </span>
-                  
-                  {/* Bar */}
-                  <div className="w-full max-w-[28px] min-[360px]:max-w-[36px] bg-slate-100 rounded-t-lg overflow-hidden flex items-end justify-center h-full">
-                    <div
-                      className={`w-full rounded-t-lg transition-all duration-300 ${
-                        hasSales ? "bg-emerald-600 group-hover:bg-emerald-700" : "bg-slate-200"
-                      }`}
-                      style={{ height: `${heightPercent}%` }}
-                    />
-                  </div>
-
-                  {/* Day label */}
-                  <span className="text-[9px] min-[360px]:text-[10px] font-semibold text-slate-600 mt-1.5 truncate">
-                    {d.day}
-                  </span>
+              {[
+                { title: "Entregados", value: stats.totalOrders || 0, Icon: ShoppingBag },
+                { title: "Ticket medio", value: formatMoney(stats.avgTicket), Icon: TrendingUp },
+              ].map(({ title, value, Icon }) => (
+                <div key={title} className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                  <dt className="flex items-center gap-1.5 text-xs text-slate-600">
+                    <Icon className="size-4 shrink-0 text-emerald-700" aria-hidden="true" /> {title}
+                  </dt>
+                  <dd className="mt-1 break-words text-xl font-extrabold tabular-nums text-slate-900">{value}</dd>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+              ))}
+            </dl>
 
-        {/* Top Selling Products List */}
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-3 min-[360px]:p-4 shadow-2xs">
-          <div className="flex items-center justify-between mb-2.5">
-            <h2 className="text-xs min-[360px]:text-sm font-bold text-slate-800 flex items-center gap-1.5">
-              <Award className="w-4 h-4 text-amber-500" />
-              Productos Más Vendidos
-            </h2>
-          </div>
-
-          {(!stats.topProducts || stats.topProducts.length === 0) ? (
-            <div className="py-6 text-center text-slate-400 text-xs">
-              Aún no registras ventas entregadas para generar el ranking.
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {stats.topProducts.map((product: any, i: number) => {
-                const medals = ["🥇", "🥈", "🥉"];
-                const revenue = parseFloat(product.revenue) || 0;
-                const percentage = totalTopRevenue > 0 ? (revenue / totalTopRevenue) * 100 : 0;
-
-                return (
-                  <div key={product.name} className="py-2.5 first:pt-0 last:pb-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-sm font-bold w-5 text-center flex-shrink-0">
-                          {medals[i] || `${i + 1}°`}
+            <div className="grid min-w-0 items-start gap-3 lg:grid-cols-2">
+              <section aria-labelledby="merchant-sales-days" className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-slate-100 px-3 py-2.5">
+                  <h2 id="merchant-sales-days" className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                    <BarChart3 className="size-4 text-emerald-700" aria-hidden="true" /> Ventas por día
+                  </h2>
+                  <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">Histórico</span>
+                </header>
+                {dailySales.length ? (
+                  <ul aria-label="Ventas históricas de pedidos entregados por día de la semana" className="space-y-1 px-3 py-2.5">
+                    {dailySales.map(({ day, sales }) => (
+                      <li key={day} className="grid min-w-0 grid-cols-[minmax(2.5rem,auto)_minmax(0,1fr)_minmax(3.75rem,auto)] items-center gap-2 py-0.5 text-xs">
+                        <span className="font-semibold text-slate-700">{day}</span>
+                        <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                          <span className="block h-full rounded-full bg-emerald-600" style={{ width: `${Math.max(0, sales / maxSales) * 100}%` }} />
                         </span>
-                        <div className="min-w-0">
-                          <p className="text-xs min-[360px]:text-sm font-bold text-slate-800 truncate">
-                            {product.name}
-                          </p>
-                          <p className="text-[10px] text-slate-400 font-medium">
-                            {product.sales} unidades vendidas
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="text-right flex-shrink-0">
-                        <span className="text-xs min-[360px]:text-sm font-black text-emerald-700">
-                          ${revenue.toFixed(2)}
+                        <span className="justify-self-end break-all font-semibold tabular-nums text-slate-900">
+                          {sales > 0 ? `$${sales}` : "—"}
                         </span>
-                      </div>
-                    </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="p-3 text-sm text-slate-600">Todavía no hay ventas registradas.</p>}
+              </section>
 
-                    {/* Progress bar */}
-                    <div className="w-full bg-slate-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
-                      <div
-                        className="bg-emerald-500 h-full rounded-full transition-all duration-300"
-                        style={{ width: `${Math.min(percentage, 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+              <section aria-labelledby="merchant-best-products" className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <header className="border-b border-slate-100 px-3 py-2.5">
+                  <h2 id="merchant-best-products" className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                    <Package className="size-4 text-emerald-700" aria-hidden="true" /> Productos más vendidos
+                  </h2>
+                </header>
+                {topProducts.length ? (
+                  <ol className="divide-y divide-slate-100 px-3">
+                    {topProducts.map((product, index) => {
+                      const revenue = Number(product.revenue) || 0;
+                      const percentage = totalTopRevenue > 0 ? Math.min(100, (revenue / totalTopRevenue) * 100) : 0;
+                      return (
+                        <li key={product.name} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 py-2">
+                          <span aria-hidden="true" className={`grid size-6 place-items-center rounded-md text-xs font-bold ${index === 0 ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{index + 1}</span>
+                          <div className="min-w-0">
+                            <p className="break-words text-xs font-bold text-slate-900">{product.name}</p>
+                            <p className="text-xs text-slate-600">{product.sales} unidades vendidas</p>
+                          </div>
+                          <span className="max-w-28 break-all text-right text-xs font-bold tabular-nums text-emerald-800">{formatMoney(revenue)}</span>
+                          <span aria-hidden="true" className="col-start-2 col-end-4 mt-1.5 h-1 overflow-hidden rounded-full bg-slate-100">
+                            <span className="block h-full rounded-full bg-emerald-600" style={{ width: `${Math.max(0, percentage)}%` }} />
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                ) : <p className="p-3 text-sm text-slate-600">Aún no registras ventas entregadas para generar el ranking.</p>}
+              </section>
             </div>
-          )}
-        </div>
-
+          </>
+        )}
       </div>
     </CommerceLayout>
   );

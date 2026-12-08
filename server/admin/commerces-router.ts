@@ -19,7 +19,8 @@ import { TRPCError } from "@trpc/server";
 import { adminQuery } from "../middleware";
 import { getDb } from "../queries/connection";
 import { commerces, products, orderItems, orders, users, categories } from "@db/schema";
-import { eq, inArray, and } from "drizzle-orm";
+import { eq, inArray, and, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { emit } from "../events";
 
@@ -39,22 +40,21 @@ export const adminCommercesProcedures = {
     .mutation(async ({ input }) => {
       const db = getDb();
 
-      // Chequeo preventivo de email único
-      const existingUser = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email));
-      if (existingUser.length > 0) {
-        throw new TRPCError({
+      const email = input.email.trim().toLowerCase();
+      const hash = await bcrypt.hash(input.password, 10);
+
+      const safeResult = await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${email}, 20261208))`);
+        const [existingUser] = await tx.select({ id: users.id }).from(users)
+          .where(eq(sql`lower(${users.email})`, email)).limit(1);
+        if (existingUser) throw new TRPCError({
           code: "CONFLICT",
           message: "Ya existe un usuario o comercio registrado con este correo electrónico.",
         });
-      }
-
-      const hash = await bcrypt.hash(input.password, 10);
-      
-      const safeResult = await db.transaction(async (tx) => {
         const userResult = await tx.insert(users).values({
-          unionId: `merchant-${Date.now()}`,
+          unionId: `merchant-${randomUUID()}`,
           name: input.name,
-          email: input.email,
+          email,
           passwordHash: hash,
           role: "merchant",
         }).returning({

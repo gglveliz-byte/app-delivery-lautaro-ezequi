@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { X, Camera, Image as ImageIcon, Sparkles } from "lucide-react";
+import { X, Camera, Image as ImageIcon, Sparkles, PackageCheck, LoaderCircle } from "lucide-react";
 
 interface ProductModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onDelete?: () => void;
   onSave: (form: {
     name: string;
     description: string;
@@ -39,6 +40,7 @@ function readFileAsDataURL(file: File): Promise<string> {
 export default function ProductModal({
   isOpen,
   onClose,
+  onDelete,
   onSave,
   initialData,
   saving = false,
@@ -75,207 +77,95 @@ export default function ProductModal({
     }
   };
 
+  const fieldClass = "min-h-11 w-full min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-emerald-600";
+  const labelClass = "block min-w-0 space-y-1 text-xs font-semibold text-slate-700";
+  const controlClass = "min-h-11 rounded-lg px-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:opacity-60";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 overflow-hidden">
-      {/* Container: Fullscreen on mobile (240x320 friendly), rounded dialog on tablet/desktop */}
-      <div className="w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-md bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom duration-200">
-        
-        {/* Header - Fixed */}
-        <div className="flex items-center justify-between px-3 min-[360px]:px-5 py-2.5 min-[360px]:py-3.5 border-b border-slate-100 bg-white flex-shrink-0">
-          <div className="min-w-0 pr-2">
-            <h2 className="text-sm min-[360px]:text-base font-bold text-slate-800 truncate">
-              {initialData ? "Editar producto" : "Nuevo producto"}
-            </h2>
-            <p className="text-[10px] min-[360px]:text-xs text-slate-400 truncate">
-              {initialData ? "Actualiza datos y precios" : "Agrega un ítem a tu catálogo"}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center transition-colors flex-shrink-0"
-            aria-label="Cerrar modal"
-          >
-            <X className="w-4 h-4" />
+    <div className="fixed inset-0 z-50 flex items-end justify-center overflow-hidden bg-slate-950/45 sm:items-center sm:p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="product-dialog-title"
+        className="flex h-dvh w-full flex-col overflow-hidden bg-slate-50 sm:h-auto sm:max-h-[90dvh] sm:max-w-lg sm:rounded-xl sm:shadow-xl">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 pt-[max(0.375rem,env(safe-area-inset-top,0px))] pb-1 sm:px-4">
+          <h2 id="product-dialog-title" className="text-lg leading-tight font-bold text-slate-900">
+            {initialData ? "Editar producto" : "Nuevo producto"}
+          </h2>
+          <button type="button" onClick={onClose} disabled={saving} aria-label="Cerrar modal"
+            className={controlClass + " grid min-w-11 place-items-center text-slate-700 hover:bg-slate-100"}>
+            <X className="size-5" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Scrollable Form Body */}
-        <form id="product-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-3 min-[360px]:px-5 py-3 space-y-3 min-[360px]:space-y-4 text-xs min-[360px]:text-sm">
-          
-          {/* Product Name */}
-          <div>
-            <label className="block text-[10px] min-[360px]:text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Nombre <span className="text-red-500">*</span>
+        <form id="product-form" onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-3 sm:px-4">
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-2.5">
+            <label className={labelClass}>
+              <span>Nombre <span className="text-red-700" aria-hidden="true">*</span></span>
+              <input type="text" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="Ej: Hamburguesa Doble" className={fieldClass} />
             </label>
-            <input
-              type="text"
-              required
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Ej: Hamburguesa Doble"
-              className="w-full h-9 min-[360px]:h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 outline-none transition-all text-slate-800 placeholder:text-slate-400"
-            />
-          </div>
 
-          {/* Price & Unit Type Grid */}
-          <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2 min-[360px]:gap-3">
-            <div>
-              <label className="block text-[10px] min-[360px]:text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">
-                Precio ($) <span className="text-red-500">*</span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className={labelClass}>
+                <span>Precio ($) <span className="text-red-700" aria-hidden="true">*</span></span>
+                <input type="number" inputMode="decimal" step="0.01" min="0" required value={form.price}
+                  onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="0.00" className={fieldClass + " tabular-nums"} />
               </label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold">$</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  required
-                  value={form.price}
-                  onChange={(e) => setForm({ ...form, price: e.target.value })}
-                  placeholder="0.00"
-                  className="w-full h-9 min-[360px]:h-10 pl-7 pr-3 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 outline-none transition-all text-slate-800 font-semibold"
-                />
+              <label className={labelClass}>
+                <span>Categoría</span>
+                <input type="text" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  placeholder="Ej: Principales" className={fieldClass} />
+              </label>
+            </div>
+
+            <fieldset className="min-w-0">
+              <legend className="mb-1 text-xs font-semibold text-slate-700">Tipo de cobro</legend>
+              <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                {([["unit", "Por unidad"], ["kg", "Por kilo"]] as const).map(([value, label]) => (
+                  <button type="button" key={value} aria-pressed={form.unitType === value} onClick={() => setForm({ ...form, unitType: value })}
+                    className={controlClass + (form.unitType === value ? " bg-emerald-100 text-emerald-900" : " text-slate-700 hover:bg-white")}>{label}</button>
+                ))}
               </div>
-            </div>
+            </fieldset>
 
-            <div>
-              <label className="block text-[10px] min-[360px]:text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">
-                Categoría
-              </label>
-              <input
-                type="text"
-                value={form.category}
-                onChange={(e) => setForm({ ...form, category: e.target.value })}
-                placeholder="Ej: Principales"
-                className="w-full h-9 min-[360px]:h-10 px-3 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 outline-none transition-all text-slate-800"
-              />
-            </div>
-          </div>
-
-          {/* Unit selection cards */}
-          <div>
-            <label className="block text-[10px] min-[360px]:text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Tipo de Cobro
+            <label className={labelClass}>
+              <span>Descripción</span>
+              <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Ingredientes, acompañamientos o notas..." className={fieldClass + " py-2"} />
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setForm({ ...form, unitType: "unit" })}
-                className={`py-1.5 min-[360px]:py-2 px-2 rounded-xl border text-center font-medium transition-all ${
-                  form.unitType === "unit"
-                    ? "border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-600"
-                    : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <div className="text-[11px] min-[360px]:text-xs font-bold">Por Unidad</div>
-                <div className="text-[9px] text-slate-400">1 u, plato, porción</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setForm({ ...form, unitType: "kg" })}
-                className={`py-1.5 min-[360px]:py-2 px-2 rounded-xl border text-center font-medium transition-all ${
-                  form.unitType === "kg"
-                    ? "border-emerald-600 bg-emerald-50 text-emerald-800 ring-1 ring-emerald-600"
-                    : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <div className="text-[11px] min-[360px]:text-xs font-bold">Por Kilo</div>
-                <div className="text-[9px] text-slate-400">Carnes, peso</div>
-              </button>
-            </div>
           </div>
 
-          {/* Description */}
-          <div>
-            <label className="block text-[10px] min-[360px]:text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Descripción
-            </label>
-            <textarea
-              rows={2}
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Ingredientes, acompañamientos o notas..."
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 outline-none transition-all text-slate-800 resize-none text-xs min-[360px]:text-sm"
-            />
-          </div>
-
-          {/* Image Upload / URL */}
-          <div className="border border-slate-200 rounded-xl p-2 min-[360px]:p-3 bg-slate-50/60">
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-[10px] min-[360px]:text-xs font-bold text-slate-600 uppercase tracking-wider">
-                Foto del Producto
-              </label>
-              <div className="flex rounded-lg bg-slate-200 p-0.5 text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => setActiveImageTab("file")}
-                  className={`px-2 py-0.5 rounded-md font-medium transition-all ${
-                    activeImageTab === "file" ? "bg-white text-slate-800 shadow-xs" : "text-slate-500"
-                  }`}
-                >
-                  Subir
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveImageTab("url")}
-                  className={`px-2 py-0.5 rounded-md font-medium transition-all ${
-                    activeImageTab === "url" ? "bg-white text-slate-800 shadow-xs" : "text-slate-500"
-                  }`}
-                >
-                  Link
-                </button>
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <p className="text-xs font-semibold text-slate-700">Foto del producto</p>
+              <div role="group" aria-label="Origen de la foto" className="flex gap-0.5 rounded-lg bg-slate-50 p-0.5">
+                {([["file", "Subir"], ["url", "Enlace"]] as const).map(([value, label]) => (
+                  <button type="button" key={value} aria-pressed={activeImageTab === value} onClick={() => setActiveImageTab(value)}
+                    className={controlClass + (activeImageTab === value ? " bg-emerald-100 text-emerald-900" : " text-slate-700 hover:bg-white")}>{label}</button>
+                ))}
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              {/* Preview Thumbnail */}
-              <div className="w-14 h-14 min-[360px]:w-16 min-[360px]:h-16 rounded-xl bg-white border border-slate-200 overflow-hidden flex-shrink-0 flex items-center justify-center shadow-xs">
-                {form.image ? (
-                  <img
-                    src={form.image}
-                    alt="Preview"
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=120&h=120&fit=crop";
-                    }}
-                  />
-                ) : (
-                  <ImageIcon className="w-6 h-6 text-slate-300" />
+              <div className="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                <ImageIcon className="size-5 text-slate-500" aria-hidden="true" />
+                {form.image && (
+                  <img key={form.image} src={form.image} alt="Vista previa de la foto" className="absolute inset-0 size-full object-cover"
+                    onError={(event) => { event.currentTarget.hidden = true; }} />
                 )}
               </div>
-
-              {/* Upload Input or URL */}
-              <div className="flex-1 min-w-0">
+              <div className="min-w-0 flex-1">
                 {activeImageTab === "file" ? (
-                  <label className="flex flex-col items-center justify-center border-2 border-dashed border-emerald-300 hover:border-emerald-500 bg-emerald-50/50 hover:bg-emerald-50 rounded-xl p-2 cursor-pointer transition-all">
-                    <Camera className="w-4 h-4 text-emerald-700 mb-0.5" />
-                    <span className="text-[10px] min-[360px]:text-xs text-emerald-800 font-semibold text-center">
-                      Seleccionar imagen
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleFileChange}
-                      className="hidden"
-                    />
+                  <label className="relative flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-dashed border-emerald-300 bg-emerald-50 px-1.5 text-center text-xs font-semibold text-emerald-900 hover:bg-emerald-100 focus-within:outline-2 focus-within:outline-emerald-700">
+                    <Camera className="size-4 shrink-0" aria-hidden="true" />
+                    Seleccionar imagen
+                    <input type="file" accept="image/*" onChange={handleFileChange} className="sr-only" />
                   </label>
                 ) : (
-                  <input
-                    type="url"
-                    value={form.image}
-                    onChange={(e) => setForm({ ...form, image: e.target.value })}
-                    placeholder="https://ejemplo.com/foto.jpg"
-                    className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-xl text-xs focus:border-emerald-600 outline-none"
-                  />
+                  <input type="url" aria-label="Enlace de la foto" value={form.image} onChange={(e) => setForm({ ...form, image: e.target.value })}
+                    placeholder="https://ejemplo.com/foto.jpg" className={fieldClass} />
                 )}
                 {form.image && (
-                  <button
-                    type="button"
-                    onClick={() => setForm({ ...form, image: "" })}
-                    className="text-[10px] text-red-500 hover:underline mt-1 block"
-                  >
+                  <button type="button" onClick={() => setForm({ ...form, image: "" })}
+                    className={controlClass + " inline-flex items-center text-red-800 hover:bg-red-50"}>
                     Quitar foto
                   </button>
                 )}
@@ -283,94 +173,36 @@ export default function ProductModal({
             </div>
           </div>
 
-          {/* Toggles: Featured & Available */}
-          <div className="space-y-2 pt-1">
-            {/* Toggle Available */}
-            <div
-              onClick={() =>
-                setForm({
-                  ...form,
-                  isAvailable: form.isAvailable === "yes" ? "no" : "yes",
-                })
-              }
-              className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-50 cursor-pointer select-none transition-colors"
-            >
-              <div>
-                <div className="text-xs font-bold text-slate-700">Stock Disponible</div>
-                <div className="text-[10px] text-slate-400">Los clientes podrán pedirlo ahora</div>
-              </div>
-              <div
-                className={`w-9 h-5 rounded-full p-0.5 transition-colors ${
-                  form.isAvailable === "yes" ? "bg-emerald-600" : "bg-slate-300"
-                }`}
-              >
-                <div
-                  className={`w-4 h-4 rounded-full bg-white shadow-xs transform transition-transform ${
-                    form.isAvailable === "yes" ? "translate-x-4" : "translate-x-0"
-                  }`}
-                />
-              </div>
-            </div>
-
-            {/* Toggle Featured */}
-            <div
-              onClick={() =>
-                setForm({
-                  ...form,
-                  isFeatured: form.isFeatured === "yes" ? "no" : "yes",
-                })
-              }
-              className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-50 cursor-pointer select-none transition-colors"
-            >
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                <div>
-                  <div className="text-xs font-bold text-slate-700">Destacar Producto</div>
-                  <div className="text-[10px] text-slate-400">Aparece en la parte superior</div>
-                </div>
-              </div>
-              <div
-                className={`w-9 h-5 rounded-full p-0.5 transition-colors ${
-                  form.isFeatured === "yes" ? "bg-amber-500" : "bg-slate-300"
-                }`}
-              >
-                <div
-                  className={`w-4 h-4 rounded-full bg-white shadow-xs transform transition-transform ${
-                    form.isFeatured === "yes" ? "translate-x-4" : "translate-x-0"
-                  }`}
-                />
-              </div>
-            </div>
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white px-2.5">
+            {([
+              ["isAvailable", "Stock disponible", "Los clientes podrán pedirlo ahora", PackageCheck],
+              ["isFeatured", "Destacar producto", "Aparece en la parte superior", Sparkles],
+            ] as const).map(([key, label, hint, Icon]) => (
+              <label key={key} className="flex min-h-11 cursor-pointer items-center gap-2 py-1.5">
+                <Icon className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-semibold text-slate-800">{label}</span>
+                  <span className="block text-[11px] leading-tight text-slate-600">{hint}</span>
+                </span>
+                <input type="checkbox" checked={form[key] === "yes"}
+                  onChange={(event) => setForm({ ...form, [key]: event.target.checked ? "yes" : "no" })}
+                  className="size-4 shrink-0 accent-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700" />
+              </label>
+            ))}
           </div>
         </form>
 
-        {/* Footer - Fixed Action Buttons */}
-        <div className="p-2.5 min-[360px]:p-3 border-t border-slate-100 bg-white flex items-center gap-2 flex-shrink-0">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="flex-1 h-9 min-[360px]:h-10 rounded-xl border border-slate-200 text-slate-600 font-semibold hover:bg-slate-100 active:scale-98 transition-all text-xs min-[360px]:text-sm"
-          >
-            Cancelar
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)] gap-2 border-t border-slate-200 bg-white px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] sm:px-4">
+          <button type="button" onClick={onDelete ?? onClose} disabled={saving}
+            className={controlClass + (onDelete ? " border border-red-200 text-red-800 hover:bg-red-50" : " border border-slate-200 text-slate-700 hover:bg-slate-50")}>
+            {onDelete ? "Eliminar" : "Cancelar"}
           </button>
-          <button
-            type="submit"
-            form="product-form"
-            disabled={saving}
-            className="flex-[2] h-9 min-[360px]:h-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-md shadow-emerald-600/25 active:scale-98 transition-all flex items-center justify-center gap-1.5 text-xs min-[360px]:text-sm disabled:opacity-50"
-          >
-            {saving ? (
-              <span className="flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                Guardando...
-              </span>
-            ) : (
-              <span>{initialData ? "Guardar cambios" : "Crear producto"}</span>
-            )}
+          <button type="submit" form="product-form" disabled={saving}
+            className={controlClass + " inline-flex items-center justify-center gap-1.5 bg-emerald-700 text-white hover:bg-emerald-800"}>
+            {saving ? <><LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> Guardando...</>
+              : initialData ? "Guardar cambios" : "Crear producto"}
           </button>
         </div>
-
       </div>
     </div>
   );

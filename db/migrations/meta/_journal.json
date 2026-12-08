@@ -50,6 +50,34 @@
       "when": 1787244492071,
       "tag": "0006_known_tempest",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796765400007,
+      "tag": "0007_order_transfer_recipient",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796765400008,
+      "tag": "0008_commercial_team",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796765400009,
+      "tag": "0009_commission_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796766050939,
+      "tag": "0010_order_delivery_coordinates",
+      "breakpoints": true
     }
   ]
 }

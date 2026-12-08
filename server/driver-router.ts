@@ -1,13 +1,15 @@
 import { z } from "zod";
-import { createRouter, publicQuery, driverQuery } from "./middleware";
+import { TRPCError } from "@trpc/server";
+import { createRouter, publicQuery, driverQuery, adminQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { drivers, driverEarnings, orders, orderItems, orderStatusHistory, orderCommerceStatus } from "@db/schema";
 import { eq, and, ne, inArray, desc } from "drizzle-orm";
 import { emit } from "./events";
+import { readCommissionBalance } from "./queries/commission-balance";
 import { verifyDriverRefreshToken, clearDriverCookies, setDriverCookies } from "./driver-auth";
 
 export const driverRouter = createRouter({
-  list: publicQuery.query(async () => {
+  list: adminQuery.query(async () => {
     const db = getDb();
     return db
       .select({
@@ -27,7 +29,8 @@ export const driverRouter = createRouter({
 
   getById: publicQuery
     .input(z.object({ id: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      if (!ctx.admin && ctx.driver?.id !== input.id) throw new TRPCError({ code: "UNAUTHORIZED" });
       const db = getDb();
       const result = await db.select().from(drivers).where(eq(drivers.id, input.id));
       if (!result[0]) return null;
@@ -37,7 +40,10 @@ export const driverRouter = createRouter({
 
   getProfile: publicQuery
     .input(z.object({ id: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      if (ctx.admin?.role !== "admin" && ctx.driver?.id !== input.id) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "No puedes consultar ese perfil de repartidor" });
+      }
       const db = getDb();
       const driver = await db.select().from(drivers).where(eq(drivers.id, input.id));
       if (driver.length === 0) return null;
@@ -75,21 +81,26 @@ export const driverRouter = createRouter({
     .input(
       z.object({
         id: z.number(),
-        lat: z.string(),
-        lng: z.string(),
+        lat: z.string().trim().min(1).refine((v) => Number.isFinite(Number(v)) && Math.abs(Number(v)) <= 90),
+        lng: z.string().trim().min(1).refine((v) => Number.isFinite(Number(v)) && Math.abs(Number(v)) <= 180),
       })
     )
     .mutation(async ({ input, ctx }) => {
       if (ctx.driver.id !== input.id) {
         throw new Error("No tienes autorización para modificar la ubicación de otro repartidor");
       }
+      if (ctx.driver.status !== "online" && ctx.driver.status !== "busy") {
+        throw new TRPCError({ code: "FORBIDDEN", message: "El repartidor no tiene una sesión de reparto activa." });
+      }
       const db = getDb();
+      const lat = Number(input.lat).toFixed(8);
+      const lng = Number(input.lng).toFixed(8);
       await db
         .update(drivers)
-        .set({ currentLat: input.lat, currentLng: input.lng })
+        .set({ currentLat: lat, currentLng: lng })
         .where(eq(drivers.id, input.id));
 
-      emit(`driver:${input.id}`, { type: "location_update", lat: input.lat, lng: input.lng, ts: Date.now() });
+      emit(`driver:${input.id}`, { type: "location_update", lat, lng, ts: Date.now() });
 
       return { success: true };
     }),
@@ -122,6 +133,10 @@ export const driverRouter = createRouter({
       return safeDriver;
     }),
 
+  commissionBalance: driverQuery.query(async ({ ctx }) => {
+    return readCommissionBalance("driver", ctx.driver.id);
+  }),
+
   getEarnings: driverQuery
     .input(z.object({ id: z.number() }))
     .query(async ({ input, ctx }) => {
@@ -144,6 +159,8 @@ export const driverRouter = createRouter({
           id: orders.id,
           status: orders.status,
           total: orders.total,
+          paymentMethod: orders.paymentMethod,
+          transferRecipient: orders.transferRecipient,
           deliveryFee: orders.deliveryFee,
           deliveryAddress: orders.deliveryAddress,
           customerPhone: orders.customerPhone,
@@ -154,7 +171,7 @@ export const driverRouter = createRouter({
         .where(
           and(
             eq(orders.driverId, input.id),
-            inArray(orders.status, ["ready_for_pickup", "picked_up", "on_the_way"])
+            inArray(orders.status, ["driver_assigned", "ready_for_pickup", "picked_up", "on_the_way"])
           )
         )
         .orderBy(desc(orders.createdAt));
@@ -163,12 +180,15 @@ export const driverRouter = createRouter({
   getOrderHistory: driverQuery
     .input(z.object({ id: z.number() }))
     .query(async ({ input, ctx }) => {
+      if (ctx.driver.id !== input.id) throw new TRPCError({ code: "FORBIDDEN" });
       const db = getDb();
       return db
         .select({
           id: orders.id,
           status: orders.status,
           total: orders.total,
+          paymentMethod: orders.paymentMethod,
+          transferRecipient: orders.transferRecipient,
           deliveryFee: orders.deliveryFee,
           deliveryAddress: orders.deliveryAddress,
           customerPhone: orders.customerPhone,
@@ -209,6 +229,7 @@ export const driverRouter = createRouter({
   acceptOrder: driverQuery
     .input(z.object({ driverId: z.number(), orderId: z.number() }))
     .mutation(async ({ input, ctx }) => {
+      if (ctx.driver.id !== input.driverId) throw new TRPCError({ code: "FORBIDDEN" });
       const db = getDb();
 
       const result = await db.transaction(async (tx) => {
@@ -220,9 +241,15 @@ export const driverRouter = createRouter({
         const order = orderResult[0];
         if (!order) throw new Error("Pedido no encontrado");
         if (order.driverId) throw new Error("Pedido ya asignado");
-        if (!["preparing", "ready_for_pickup"].includes(order.status)) {
+        if (order.status !== "ready_for_pickup") {
           throw new Error("Pedido no está disponible para aceptar");
         }
+
+        // Different offers lock different orders. Lock this driver before checking
+        // active assignments so concurrent accepts cannot bypass the limit.
+        const [driver] = await tx.select({ id: drivers.id }).from(drivers)
+          .where(eq(drivers.id, input.driverId)).for("update");
+        if (!driver) throw new TRPCError({ code: "NOT_FOUND", message: "Repartidor no encontrado." });
 
         // Driver must not have any other active order
         const activeOrders = await tx
@@ -273,6 +300,7 @@ export const driverRouter = createRouter({
   markCommercePickup: driverQuery
     .input(z.object({ driverId: z.number(), orderId: z.number(), commerceId: z.number() }))
     .mutation(async ({ input, ctx }) => {
+      if (ctx.driver.id !== input.driverId) throw new TRPCError({ code: "FORBIDDEN" });
       const db = getDb();
 
       const result = await db.transaction(async (tx) => {

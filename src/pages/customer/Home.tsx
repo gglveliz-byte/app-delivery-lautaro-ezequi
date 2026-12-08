@@ -2,7 +2,6 @@ import { useState, useMemo } from "react";
 import { useNavigate } from "react-router";
 import {
   Search,
-  ShoppingCart,
   Star,
   Clock,
   UtensilsCrossed,
@@ -15,7 +14,6 @@ import {
   MoreHorizontal,
   ChevronRight,
   MapPin,
-  User,
   Plus,
 } from "lucide-react";
 import { useCart } from "@/hooks/useCart";
@@ -40,7 +38,6 @@ const iconMap: Record<string, React.ReactNode> = {
 export default function CustomerHome() {
   const navigate = useNavigate();
   const { customer } = useCustomerSession();
-  const { totalItems } = useCart();
   const { data: categories } = useCategories();
   const { data: commerces, loading: loadingCommerces } = useCommerces();
   const { data: featuredProducts, loading: loadingFeatured } = useFeaturedProducts();

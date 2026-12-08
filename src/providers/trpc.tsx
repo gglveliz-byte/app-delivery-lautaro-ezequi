@@ -2,13 +2,13 @@ import { createTRPCReact } from "@trpc/react-query";
 import { httpLink, TRPCClientError } from "@trpc/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import superjson from "superjson";
-import type { AppRouter } from "../../api/router";
+import type { AppRouter } from "../../server/router";
 import type { ReactNode } from "react";
 
 export const trpc = createTRPCReact<AppRouter>();
 
 function handleAuthError() {
-  if (window.location.pathname === "/login" || window.location.pathname === "/customer-login") return
+  if (["/login", "/customer-login", "/comercial"].includes(window.location.pathname.replace(/\/$/, ""))) return
   fetch("/api/trpc/login.logout", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

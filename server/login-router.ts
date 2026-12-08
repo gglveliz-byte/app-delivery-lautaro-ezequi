@@ -4,6 +4,7 @@ import { getDb } from "./queries/connection";
 import { users, drivers, commerces } from "@db/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
+import { clearCommercialCookie } from "./commercial-auth";
 import { env } from "./lib/env";
 import { setAdminCookie, clearAdminCookie, verifyAdminRefreshToken } from "./admin-auth";
 import { setDriverCookies, clearDriverCookies, verifyDriverRefreshToken } from "./driver-auth";
@@ -35,6 +36,7 @@ export const loginRouter = createRouter({
     }))
     .mutation(async ({ input, ctx }) => {
       const db = getDb();
+      clearCommercialCookie(ctx.resHeaders, ctx.req.headers);
       clearAdminCookie(ctx.resHeaders);
       clearDriverCookies(ctx.resHeaders);
       clearMerchantCookie(ctx.resHeaders);
@@ -127,6 +129,7 @@ export const loginRouter = createRouter({
     clearDriverCookies(ctx.resHeaders);
     clearMerchantCookie(ctx.resHeaders);
     clearCustomerCookies(ctx.resHeaders);
+    clearCommercialCookie(ctx.resHeaders, ctx.req.headers);
     return { success: true };
   }),
 

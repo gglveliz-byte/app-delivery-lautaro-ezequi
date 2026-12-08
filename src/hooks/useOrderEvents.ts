@@ -136,6 +136,7 @@ export function useCommerceEvents(commerceId: number | undefined, utils: ReturnT
     const connection = createReconnectingEventSource(
       `/api/events/commerce/${commerceId}`,
       () => {
+        utils.commerce.commissionBalance.invalidate({ id: commerceId });
         utils.order.getCommerceOrders.invalidate({ commerceId });
         utils.product.getByCommerce.invalidate({ commerceId });
         queryClient.invalidateQueries({ queryKey: ["order.getCommerceOrders", commerceId] });
@@ -162,8 +163,11 @@ export function useDriverEvents(
         if (data && typeof data === "object" && "type" in (data as any) && (data as any).type === "new_available") {
           onNewOrder?.();
         }
+        utils.driver.commissionBalance.invalidate();
         utils.order.getAvailableForDriver.invalidate();
         utils.driver.getOrderHistory.invalidate({ id: driverId });
+        utils.driver.getActiveOrders.invalidate({ id: driverId });
+        utils.driver.getById.invalidate({ id: driverId });
         queryClient.invalidateQueries({ queryKey: ["order.getAvailableForDriver"] });
         queryClient.invalidateQueries({ queryKey: ["driver.getOrderHistory", driverId] });
       }

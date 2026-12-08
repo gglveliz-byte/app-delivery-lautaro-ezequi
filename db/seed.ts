@@ -8,6 +8,7 @@ async function seed() {
   const db = getDb();
 
   // Clear all tables
+  await db.execute(sql`DELETE FROM commission_entries`);
   await db.execute(sql`DELETE FROM order_status_history`);
   await db.execute(sql`DELETE FROM chat_messages`);
   await db.execute(sql`DELETE FROM driver_earnings`);
@@ -62,8 +63,8 @@ async function seed() {
       isOpen: "open",
       openHours: '{"mon-fri": "11:00-23:00", "sat-sun": "12:00-23:30"}',
       commissionRate: "12.00",
-      lat: -34.6037,
-      lng: -58.3816,
+      lat: "-34.6037",
+      lng: "-58.3816",
     },
     {
       name: "Panadería El Horno",
@@ -81,8 +82,8 @@ async function seed() {
       isOpen: "open",
       openHours: '{"mon-sat": "07:00-20:00", "sun": "08:00-13:00"}',
       commissionRate: "10.00",
-      lat: -34.5882,
-      lng: -58.3926,
+      lat: "-34.5882",
+      lng: "-58.3926",
     },
     {
       name: "Supermercado Día a Día",
@@ -100,8 +101,8 @@ async function seed() {
       isOpen: "open",
       openHours: '{"mon-sun": "08:00-22:00"}',
       commissionRate: "8.00",
-      lat: -34.5598,
-      lng: -58.4456,
+      lat: "-34.5598",
+      lng: "-58.4456",
     },
     {
       name: "Farmacia Central",
@@ -119,8 +120,8 @@ async function seed() {
       isOpen: "open",
       openHours: '{"mon-sun": "00:00-23:59"}',
       commissionRate: "15.00",
-      lat: -34.6132,
-      lng: -58.4211,
+      lat: "-34.6132",
+      lng: "-58.4211",
     },
     {
       name: "Heladería Dulce Frío",
@@ -138,15 +139,15 @@ async function seed() {
       isOpen: "open",
       openHours: '{"mon-thu": "12:00-00:00", "fri-sat": "12:00-01:00", "sun": "14:00-23:00"}',
       commissionRate: "12.00",
-      lat: -34.5978,
-      lng: -58.4273,
+      lat: "-34.5978",
+      lng: "-58.4273",
     },
   ]).returning({ id: commerces.id });
 
   const commerceIds = commercesData.map(c => c.id);
 
   console.log("Seeding products...");
-  const productsData = [
+  const productsData: (typeof products.$inferInsert)[] = [
     // La Esquina del Sabor (Comidas)
     { commerceId: commerceIds[0], name: "Milanesa con papas fritas", description: "Milanesa de carne o pollo con papas fritas caseras", price: "8500.00", image: "https://upload.wikimedia.org/wikipedia/commons/9/96/Milanesa_napolitana_con_papas_fritas_rodajas_de_tomate_y_or%C3%A9gano.jpg", category: "Principales", unitType: "unit", isFeatured: "yes", isAvailable: "yes", preparationTime: 25 },
     { commerceId: commerceIds[0], name: "Hamburguesa completa", description: "Hamburguesa con lechuga, tomate, queso, huevo y papas", price: "7200.00", image: "https://images.unsplash.com/photo-1666304927476-065fd6a18b21?w=600&h=400&fit=crop&auto=format", category: "Principales", unitType: "unit", isFeatured: "yes", isAvailable: "yes", preparationTime: 20 },

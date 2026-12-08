@@ -7,9 +7,6 @@ import {
   ShoppingBag,
   ChevronRight,
   LogOut,
-  UtensilsCrossed,
-  Search,
-  ShoppingCart,
   Navigation,
   Pencil,
   Check,
@@ -34,6 +31,8 @@ export default function CustomerProfile() {
   const customerId = customer?.id ?? 0;
   const { data: orders, loading: ordersLoading } = useCustomerOrders(customerId);
   const updateCustomerProfile = useUpdateCustomerProfile();
+  const [closingSession, setClosingSession] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   if (!isAuthenticated || !customer) {
     return (
@@ -254,15 +253,25 @@ export default function CustomerProfile() {
       {/* Actions */}
       <div className="px-4 mt-6 mb-6">
         <button
-          onClick={() => {
-            logout();
-            navigate("/customer-login");
+          disabled={closingSession}
+          onClick={async () => {
+            setClosingSession(true);
+            setLogoutError("");
+            try {
+              await logout();
+              navigate("/customer-login", { replace: true });
+            } catch {
+              setLogoutError("No pudimos cerrar la sesión. Probá de nuevo.");
+            } finally {
+              setClosingSession(false);
+            }
           }}
           className="w-full bg-white rounded-2xl card-shadow p-4 flex items-center justify-center gap-2 text-red-600 hover:bg-red-50 border border-red-100 active:scale-[0.98] transition-all font-semibold text-sm shadow-xs"
         >
           <LogOut className="w-4 h-4 stroke-[2.2]" />
-          <span>Cerrar sesión</span>
+          <span>{closingSession ? "Cerrando sesión…" : "Cerrar sesión"}</span>
         </button>
+        {logoutError && <p role="alert" className="mt-2 text-sm text-red-700">{logoutError}</p>}
       </div>
 
       <CustomerBottomNav active="profile" />

@@ -7,11 +7,12 @@ export default function ChatBubble({ orderId, role = "customer" }: { orderId: nu
 
   return (
     <button
+      type="button"
       onClick={() => navigate(path)}
-      className="fixed bottom-6 right-4 w-14 h-14 bg-[#2E7D32] rounded-full flex items-center justify-center shadow-xl hover:bg-[#1B5E20] active:scale-95 transition-all z-50"
-      style={{ filter: "drop-shadow(0 4px 12px rgba(46,125,50,0.4))" }}
+      className="mx-4 mt-3 mb-6 flex min-h-11 items-center justify-center gap-2 self-stretch rounded-xl bg-[#2E7D32] px-4 font-semibold text-white hover:bg-[#1B5E20] active:scale-[0.98] transition-all"
     >
-      <MessageCircle className="w-7 h-7 text-white" />
+      <MessageCircle className="size-5" aria-hidden />
+      Chat del pedido
     </button>
   );
 }

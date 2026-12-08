@@ -9,6 +9,7 @@ import { customers, users, drivers } from "@db/schema";
 import { eq, and } from "drizzle-orm";
 import { getSessionCookieOptions } from "./lib/cookies";
 import * as cookie from "cookie";
+import { getCommercialSession, type CommercialSession } from "./commercial-auth";
 
 function serializeCookie(name: string, value: string, opts: Record<string, string | number | boolean | Date>): string {
   let str = `${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
@@ -28,6 +29,7 @@ export type TrpcContext = {
   admin?: User;
   driver?: Driver;
   merchant?: User;
+  commercial?: CommercialSession;
 };
 
 async function getCustomerFromCookie(headers: Headers, resHeaders: Headers): Promise<Customer | null> {
@@ -142,15 +144,16 @@ async function getMerchantFromCookie(headers: Headers, resHeaders: Headers): Pro
   return result[0] || null;
 }
 
-export async function createContext(
-  opts: FetchCreateContextFnOptions,
-): Promise<TrpcContext> {
-  const ctx: TrpcContext = { req: opts.req, resHeaders: opts.resHeaders };
-  try {
-    ctx.customer = await getCustomerFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
-    ctx.admin = await getAdminFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
-    ctx.driver = await getDriverFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
-    ctx.merchant = await getMerchantFromCookie(opts.req.headers, opts.resHeaders) ?? undefined;
-  } catch {}
+export async function createRequestContext(req: Request, resHeaders: Headers): Promise<TrpcContext> {
+  const ctx: TrpcContext = { req, resHeaders };
+  try { ctx.customer = await getCustomerFromCookie(req.headers, resHeaders) ?? undefined; } catch {}
+  try { ctx.admin = await getAdminFromCookie(req.headers, resHeaders) ?? undefined; } catch {}
+  try { ctx.driver = await getDriverFromCookie(req.headers, resHeaders) ?? undefined; } catch {}
+  try { ctx.merchant = await getMerchantFromCookie(req.headers, resHeaders) ?? undefined; } catch {}
+  try { ctx.commercial = await getCommercialSession(req.headers); } catch {}
   return ctx;
+}
+
+export function createContext(opts: FetchCreateContextFnOptions) {
+  return createRequestContext(opts.req, opts.resHeaders);
 }

@@ -9,7 +9,7 @@ interface CommerceCartBarProps {
 
 export function CommerceCartBar({ commerceId }: CommerceCartBarProps) {
   const navigate = useNavigate();
-  const { items, subtotal } = useCart();
+  const { items } = useCart();
 
   // Filter items belonging to this commerce
   const commerceItems = items.filter((item) => item.commerceId === commerceId);

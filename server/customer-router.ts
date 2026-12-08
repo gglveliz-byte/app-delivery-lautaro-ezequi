@@ -1,9 +1,19 @@
 import { z } from "zod";
-import { createRouter, publicQuery, customerQuery } from "./middleware";
+import { TRPCError } from "@trpc/server";
+import { createRouter, publicQuery, customerQuery, adminQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { customers } from "@db/schema";
 import { eq, sql } from "drizzle-orm";
 import { setCustomerCookies, clearCustomerCookies, verifyRefreshToken } from "./customer-auth";
+
+
+const contactFields = {
+  id: customers.id,
+  firstName: customers.firstName,
+  lastName: customers.lastName,
+  phone: customers.phone,
+  address: customers.address,
+};
 
 export const customerRouter = createRouter({
   register: publicQuery
@@ -84,9 +94,10 @@ export const customerRouter = createRouter({
 
   getById: publicQuery
     .input(z.object({ id: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
+      if (!ctx.admin && ctx.customer?.id !== input.id) throw new TRPCError({ code: "UNAUTHORIZED" });
       const db = getDb();
-      const result = await db.select().from(customers).where(eq(customers.id, input.id));
+      const result = await db.select(contactFields).from(customers).where(eq(customers.id, input.id));
       return result[0] || null;
     }),
 
@@ -104,13 +115,13 @@ export const customerRouter = createRouter({
       const customerId = ctx.customer?.id;
       if (!customerId) return null;
       await db.update(customers).set(input).where(eq(customers.id, customerId));
-      const result = await db.select().from(customers).where(eq(customers.id, customerId));
+      const result = await db.select(contactFields).from(customers).where(eq(customers.id, customerId));
       return result[0];
     }),
 
-  list: publicQuery.query(async () => {
+  list: adminQuery.query(async () => {
     const db = getDb();
-    return db.select().from(customers);
+    return db.select(contactFields).from(customers);
   }),
 
   registerDeviceToken: customerQuery

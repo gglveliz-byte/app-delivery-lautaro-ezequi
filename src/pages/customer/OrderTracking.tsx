@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router";
 import { ArrowLeft, Phone, MapPin, Navigation, Clock, Crosshair, AlertTriangle, Upload } from "lucide-react";
 import { useOrder, useUpdatePaymentReceipt } from "@/hooks/useDeliveryData";
 import { useOrderEvents } from "@/hooks/useOrderEvents";
 import { trpc } from "@/providers/trpc";
 import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import { useDeliveryMap } from "@/hooks/useDeliveryMap";
+import { escapeMapLabel, mapCoordinates } from "@/lib/mapCoordinates";
+import MapTileWarning from "@/components/MapTileWarning";
+import { safeImage } from "@/lib/imageUtils";
 import ChatBubble from "@/components/ChatBubble";
 
 // Elegant marker styles
@@ -17,13 +20,6 @@ if (typeof document !== "undefined") {
   `;
   document.head.appendChild(style);
 }
-
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
-  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
-  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
-});
 
 const driverIcon = L.divIcon({
   className: "",
@@ -45,9 +41,9 @@ function commerceLogoIcon(logoUrl: string, name: string): L.DivIcon {
     className: "",
     html: `<div style="display:flex;flex-direction:column;align-items:center;animation:markerBounce 2s ease-in-out infinite;">
       <div style="width:48px;height:48px;border-radius:14px;border:3px solid white;overflow:hidden;box-shadow:0 3px 10px rgba(0,0,0,0.15);background:white;">
-        <img src="${logoUrl}" alt="${name}" style="width:100%;height:100%;object-fit:cover;" loading="lazy"/>
+        <img src="${escapeMapLabel(safeImage(logoUrl, "logo"))}" alt="${escapeMapLabel(name)}" style="width:100%;height:100%;object-fit:cover;" loading="lazy"/>
       </div>
-      <div style="margin-top:-2px;background:linear-gradient(135deg,#1565C0,#0D47A1);color:white;font-size:7.5px;font-weight:700;padding:2px 8px;border-radius:0 0 8px 8px;border:1.5px solid white;white-space:nowrap;max-width:90px;overflow:hidden;text-overflow:ellipsis;">${name}</div>
+      <div style="margin-top:-2px;background:linear-gradient(135deg,#1565C0,#0D47A1);color:white;font-size:7.5px;font-weight:700;padding:2px 8px;border-radius:0 0 8px 8px;border:1.5px solid white;white-space:nowrap;max-width:90px;overflow:hidden;text-overflow:ellipsis;">${escapeMapLabel(name)}</div>
     </div>`,
     iconSize: [48, 66],
     iconAnchor: [24, 48],
@@ -81,11 +77,17 @@ export default function OrderTracking() {
   const { data: order, loading } = useOrder(Number(id));
   const orderUtils = trpc.useUtils();
   useOrderEvents(Number(id), orderUtils);
-  const [driverPos, setDriverPos] = useState<{ lat: number; lng: number } | null>(null);
-  const [deliveryCoords, setDeliveryCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [geoLoading, setGeoLoading] = useState(false);
+  const { currentLat, currentLng } = order?.driver ?? {};
+  const driverPos = useMemo(
+    () => order?.status === "cancelled" || order?.status === "delivered" ? null : mapCoordinates(currentLat, currentLng),
+    [order?.status, currentLat, currentLng],
+  );
+  const destination = mapCoordinates(order?.deliveryLat, order?.deliveryLng);
+  const deliveryLat = destination?.lat ?? null;
+  const deliveryLng = destination?.lng ?? null;
   const [followDriver, setFollowDriver] = useState(false);
-  const mapRef = useRef<L.Map | null>(null);
+  const { map, containerRef, tileState, retryTiles } = useDeliveryMap();
+  const fittedRef = useRef<string | null>(null);
   const driverMarkerRef = useRef<L.Marker | null>(null);
   const deliveryMarkerRef = useRef<L.Marker | null>(null);
   const polylineRef = useRef<L.Polyline | null>(null);
@@ -111,44 +113,16 @@ export default function OrderTracking() {
     }
   };
 
-  // Geocode delivery address when order loads
   useEffect(() => {
-    if (!order?.deliveryAddress || deliveryCoords) return;
-    setGeoLoading(true);
-    const q = encodeURIComponent(order.deliveryAddress);
-    fetch(`https://nominatim.openstreetmap.org/search?q=${q}&format=json&limit=1&accept-language=es`, {
-      headers: { "User-Agent": "YALlega-App/1.0" },
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.length > 0) {
-          setDeliveryCoords({ lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon) });
-        }
-      })
-      .catch(() => {})
-      .finally(() => setGeoLoading(false));
-  }, [order?.deliveryAddress]);
-
-  const mapContainerRef = useCallback((element: HTMLDivElement | null) => {
-    if (element && !mapRef.current) {
-      const map = L.map(element, {
-        zoomControl: false,
-        attributionControl: false,
-      }).setView([-33.45, -70.65], 12);
-
-      // Elegant CartoDB tile layer
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
-      }).addTo(map);
-
-      mapRef.current = map;
-    }
-    if (!element && mapRef.current) {
-      mapRef.current.remove();
-      mapRef.current = null;
-    }
-  }, []);
+    return () => {
+      if (animFrameRef.current !== null) cancelAnimationFrame(animFrameRef.current);
+      driverMarkerRef.current = null;
+      deliveryMarkerRef.current = null;
+      polylineRef.current = null;
+      prevDriverPosRef.current = null;
+      fittedRef.current = null;
+    };
+  }, [map]);
 
   // Smooth driver marker animation
   const animateDriverMarker = useCallback((newLat: number, newLng: number) => {
@@ -162,8 +136,10 @@ export default function OrderTracking() {
       return;
     }
 
-    const startLat = prevPos.lat;
-    const startLng = prevPos.lng;
+    const current = marker.getLatLng();
+    const startLat = current.lat;
+    const startLng = current.lng;
+    if (startLat === newLat && startLng === newLng) return;
     const duration = 1000;
     const startTime = performance.now();
 
@@ -189,7 +165,6 @@ export default function OrderTracking() {
 
   // Update map markers when order data changes
   useEffect(() => {
-    const map = mapRef.current;
     if (!map || !order) return;
 
     map.eachLayer((layer) => {
@@ -206,102 +181,80 @@ export default function OrderTracking() {
     // Commerce markers with logo images
     if (order.commerces) {
       for (const c of order.commerces) {
-        if (c.lat && c.lng) {
-          const lat = parseFloat(c.lat);
-          const lng = parseFloat(c.lng);
-          L.marker([lat, lng], {
-            icon: commerceLogoIcon(c.logo || "", c.name),
-          }).addTo(map);
-          bounds.extend([lat, lng]);
-        }
+        const coords = mapCoordinates(c.lat, c.lng);
+        if (!coords) continue;
+        L.marker(coords, { icon: commerceLogoIcon(c.logo || "", c.name) }).addTo(map);
+        bounds.extend(coords);
       }
     }
 
-    // Delivery address marker
-    if (deliveryCoords) {
+    const savedDestination = mapCoordinates(deliveryLat, deliveryLng);
+    if (savedDestination) {
       if (deliveryMarkerRef.current) {
-        deliveryMarkerRef.current.setLatLng([deliveryCoords.lat, deliveryCoords.lng]);
+        deliveryMarkerRef.current.setLatLng(savedDestination);
       } else {
-        deliveryMarkerRef.current = L.marker([deliveryCoords.lat, deliveryCoords.lng], { icon: destinationIcon })
+        deliveryMarkerRef.current = L.marker(savedDestination, { icon: destinationIcon })
           .addTo(map)
-          .bindPopup(`<b>Destino</b><br/>${order.deliveryAddress}`);
+          .bindPopup(`<b>Destino</b><br/>${escapeMapLabel(order.deliveryAddress)}`);
       }
-      bounds.extend([deliveryCoords.lat, deliveryCoords.lng]);
+      bounds.extend(savedDestination);
+    } else if (deliveryMarkerRef.current) {
+      deliveryMarkerRef.current.remove();
+      deliveryMarkerRef.current = null;
     }
 
-    // Driver marker with smooth animation
-    const dlat = driverPos?.lat ?? (order.driver?.currentLat ? parseFloat(order.driver.currentLat) : null);
-    const dlng = driverPos?.lng ?? (order.driver?.currentLng ? parseFloat(order.driver.currentLng) : null);
-
-    if (dlat && dlng) {
+    const driverCoords = driverPos;
+    const firstCommerce = order.commerces
+      ?.map((c: { lat: unknown; lng: unknown }) => mapCoordinates(c.lat, c.lng))
+      .find(Boolean);
+    if (driverCoords) {
       if (driverMarkerRef.current) {
-        animateDriverMarker(dlat, dlng);
+        animateDriverMarker(driverCoords.lat, driverCoords.lng);
       } else {
-        driverMarkerRef.current = L.marker([dlat, dlng], { icon: driverIcon })
+        driverMarkerRef.current = L.marker(driverCoords, { icon: driverIcon })
           .addTo(map)
-          .bindPopup(`<b>${order.driver?.name || "Repartidor"}</b>`);
-        prevDriverPosRef.current = { lat: dlat, lng: dlng };
+          .bindPopup(`<b>${escapeMapLabel(order.driver?.name || "Repartidor")}</b>`);
+        prevDriverPosRef.current = driverCoords;
       }
-      bounds.extend([dlat, dlng]);
-
-      // Dashed route polyline
-      let targetLat: number | null = null;
-      let targetLng: number | null = null;
-      if (deliveryCoords) {
-        targetLat = deliveryCoords.lat;
-        targetLng = deliveryCoords.lng;
-      } else if (order.commerces?.length > 0) {
-        const first = order.commerces.find((c: any) => c.lat && c.lng);
-        if (first) { targetLat = parseFloat(first.lat); targetLng = parseFloat(first.lng); }
-      }
-      if (polylineRef.current) {
-        polylineRef.current.setLatLngs([[dlat, dlng], [targetLat || dlat, targetLng || dlng]]);
-      } else if (targetLat && targetLng) {
-        polylineRef.current = L.polyline(
-          [[dlat, dlng], [targetLat, targetLng]],
-          { color: "#2E7D32", weight: 3, opacity: 0.7, dashArray: "10,10" }
-        ).addTo(map);
-      }
-    }
-
-    if (bounds.isValid()) {
-      map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
-    }
-  }, [order, driverPos, deliveryCoords, animateDriverMarker]);
-
-  // Listen to SSE for driver location updates
-  useEffect(() => {
-    if (!order?.driver?.id) return;
-
-    const eventSource = new EventSource(`/api/events/driver/${order.driver.id}`);
-
-    eventSource.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        if (data.type === "location_update" && data.lat && data.lng) {
-          setDriverPos({ lat: parseFloat(data.lat), lng: parseFloat(data.lng) });
+      bounds.extend(driverCoords);
+      const target = savedDestination ?? firstCommerce;
+      if (target) {
+        if (polylineRef.current) {
+          polylineRef.current.setLatLngs([driverCoords, target]);
+        } else {
+          polylineRef.current = L.polyline([driverCoords, target], {
+            color: "#2E7D32", weight: 3, opacity: 0.7, dashArray: "10,10",
+          }).addTo(map);
         }
-      } catch {}
-    };
+      } else if (polylineRef.current) {
+        polylineRef.current.remove();
+        polylineRef.current = null;
+      }
+    } else {
+      if (animFrameRef.current !== null) cancelAnimationFrame(animFrameRef.current);
+      driverMarkerRef.current?.remove();
+      polylineRef.current?.remove();
+      driverMarkerRef.current = null;
+      polylineRef.current = null;
+      prevDriverPosRef.current = null;
+    }
 
-    eventSource.onerror = () => {
-      eventSource.close();
-    };
-
-    return () => {
-      eventSource.close();
-    };
-  }, [order?.driver?.id]);
+    // Fit once as the available points change; do not grab the map back while the user pans.
+    const fitKey = JSON.stringify([order.id, savedDestination, firstCommerce, Boolean(driverCoords)]);
+    if (bounds.isValid() && fittedRef.current !== fitKey) {
+      fittedRef.current = fitKey;
+      map.fitBounds(bounds, { padding: [35, 35], maxZoom: 15 });
+    }
+  }, [map, order, driverPos, deliveryLat, deliveryLng, animateDriverMarker]);
 
   // Follow driver
   useEffect(() => {
-    if (!followDriver || !driverPos || !mapRef.current) return;
-    mapRef.current.setView([driverPos.lat, driverPos.lng], 15, { animate: true });
-  }, [followDriver, driverPos]);
+    if (followDriver && driverPos && map) map.setView(driverPos, 15, { animate: true });
+  }, [followDriver, driverPos, map]);
 
   const isDelivered = order?.status === "delivered";
   const isCancelled = order?.status === "cancelled";
-  const isPaymentRejected = order?.status === "payment_rejected";
+  const isPaymentRejected = order?.status === "payment_rejected" && order?.transferRecipient !== "driver";
   const hasDriver = !!order?.driver;
 
   // Auto-redirect to /home after 5s on delivery
@@ -329,11 +282,11 @@ export default function OrderTracking() {
 
   // Estimated time
   const estimatedMinutes = (() => {
-    if (!driverPos || !deliveryCoords) return null;
+    if (!driverPos || !destination) return null;
     const R = 6371;
-    const dLat = (deliveryCoords.lat - driverPos.lat) * Math.PI / 180;
-    const dLng = (deliveryCoords.lng - driverPos.lng) * Math.PI / 180;
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(driverPos.lat * Math.PI / 180) * Math.cos(deliveryCoords.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+    const dLat = (destination.lat - driverPos.lat) * Math.PI / 180;
+    const dLng = (destination.lng - driverPos.lng) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(driverPos.lat * Math.PI / 180) * Math.cos(destination.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
     const distanceKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return Math.max(1, Math.round(distanceKm * 3));
   })();
@@ -363,17 +316,16 @@ export default function OrderTracking() {
 
       {/* Elegant Map */}
       <div className="h-60 sm:h-64 bg-gray-100 relative" style={{ zIndex: 1 }}>
-        <div ref={mapContainerRef} className="absolute inset-0" />
-        {geoLoading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/10 z-10">
-            <span className="text-xs text-gray-600 bg-white px-3 py-1.5 rounded-full shadow">Buscando dirección...</span>
-          </div>
-        )}
+        <div ref={containerRef} className="absolute inset-0" aria-label="Mapa del pedido" />
+        {tileState === "unavailable" && <MapTileWarning onRetry={retryTiles} />}
         {/* Follow driver button */}
         {driverPos && !isDelivered && !isCancelled && (
           <button
             onClick={() => setFollowDriver(!followDriver)}
-            className={`absolute bottom-3 right-3 z-10 w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all ${
+            type="button"
+            aria-label="Seguir al repartidor en el mapa"
+            aria-pressed={followDriver}
+            className={`absolute bottom-6 right-3 z-[500] w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all ${
               followDriver ? "bg-[#2E7D32] text-white" : "bg-white text-gray-600"
             }`}
           >
@@ -381,6 +333,10 @@ export default function OrderTracking() {
           </button>
         )}
       </div>
+
+      {!destination && (
+        <p className="bg-gray-100 px-4 py-2 text-xs text-gray-600">Este pedido no tiene un punto de entrega guardado en el mapa.</p>
+      )}
 
       {/* Driver info strip */}
       {order.driver && !isCancelled && (
@@ -520,6 +476,11 @@ export default function OrderTracking() {
               </div>
             ))}
           </div>
+          {order.transferRecipient === "driver" && !isDelivered && !isCancelled && (
+            <p className="mt-3 rounded-lg bg-green-50 p-2.5 text-xs text-gray-700">
+              Transferí al repartidor asignado al recibir tu pedido. Él te indicará su alias o cuenta.
+            </p>
+          )}
           <div className="border-t border-gray-100 mt-3 pt-3 space-y-1">
             <div className="flex justify-between text-sm text-gray-600">
               <span>Subtotal</span>
@@ -530,8 +491,10 @@ export default function OrderTracking() {
               <span>${order.deliveryFee}</span>
             </div>
             <div className="flex justify-between text-sm text-gray-600">
-              <span>Comision</span>
-              <span>${order.commission}</span>
+              <span>Forma de pago</span>
+              <span>{order.paymentMethod === "transfer"
+                ? (order.transferRecipient === "driver" ? "Transferencia al repartidor" : "Transferencia")
+                : "Efectivo"}</span>
             </div>
             <div className="flex justify-between text-base font-bold text-gray-800 pt-1 border-t border-gray-100">
               <span>Total</span>
@@ -557,11 +520,9 @@ export default function OrderTracking() {
             </div>
           </div>
 
-          <div className="mb-20" />
+          <div className="flex flex-col"><ChatBubble orderId={order.id} /></div>
         </>
       )}
-
-      {!isDelivered && !isCancelled && <ChatBubble orderId={order.id} />}
 
       {isDelivered && (
         <div className="px-4 mt-6 mb-6">

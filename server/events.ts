@@ -22,6 +22,7 @@ export function emit(channel: string, data: any) {
   }
 
   // 2. Intercept for Native Push Notifications
+  if (data?.type === "commission_settled" || data?.type === "location_update") return; // Local UI refresh only.
   handlePushNotification(channel, data).catch(err => console.error("[Firebase] Error in handlePushNotification", err));
 }
 

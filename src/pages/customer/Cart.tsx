@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useNavigate } from "react-router";
 import {
   ArrowLeft,
@@ -16,7 +16,6 @@ import {
 import { useCart } from "@/hooks/useCart";
 import { useCustomerSession } from "@/hooks/useCustomerSession";
 import { useCreateOrder, usePublicSettings, useCommerces } from "@/hooks/useDeliveryData";
-import { getAddressFromCoords } from "@/lib/locationUtils";
 
 export default function Cart() {
   const navigate = useNavigate();
@@ -25,7 +24,6 @@ export default function Cart() {
   const { customer, isAuthenticated } = useCustomerSession();
   const createOrderMutation = useCreateOrder();
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "transfer">("cash");
-  const [paymentReceipt, setPaymentReceipt] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [orderId, setOrderId] = useState<number | null>(null);
@@ -33,14 +31,19 @@ export default function Cart() {
   const [addressMode, setAddressMode] = useState<"profile" | "custom" | "current">("profile");
   const [customAddress, setCustomAddress] = useState("");
   const [geoLoading, setGeoLoading] = useState(false);
-  const [currentAddress, setCurrentAddress] = useState("");
+  const [deliveryLocation, setDeliveryLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [locationNote, setLocationNote] = useState("");
+  const [locationError, setLocationError] = useState("");
+  const [orderError, setOrderError] = useState("");
+  const submitting = useRef(false);
 
   const settings = usePublicSettings();
   const { data: commerces, loading: loadingCommerces } = useCommerces();
 
-  const deliveryFee = parseFloat(settings.delivery_fee || "2.50");
-  const commissionRate = parseFloat(settings.commission_rate || "8.00");
-  const commission = ((subtotal * commissionRate) / 100).toFixed(2);
+  const configuredFee = Number.parseFloat(settings.delivery_fee || "");
+  const deliveryFee = Number.isFinite(configuredFee) && configuredFee >= 0
+    ? Math.round(configuredFee * 100) / 100
+    : 2.5;
   const total = (subtotal + deliveryFee).toFixed(2);
 
   const grouped = getItemsByCommerce();
@@ -52,21 +55,26 @@ export default function Cart() {
 
   const getDeliveryAddress = () => {
     if (addressMode === "custom") return customAddress;
-    if (addressMode === "current") return currentAddress;
+    if (addressMode === "current") return deliveryLocation ? locationNote.trim() || "Ubicación compartida mediante GPS" : "";
     return customer?.address || "";
   };
 
   const handleGetLocation = async () => {
-    if (!navigator.geolocation) return;
+    setLocationError("");
+    if (!navigator.geolocation || !window.isSecureContext) {
+      setLocationError("No se puede usar el GPS aquí. Elegí o escribí una dirección.");
+      return;
+    }
     setGeoLoading(true);
     try {
       const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 })
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 12000, maximumAge: 30000, enableHighAccuracy: true })
       );
-      const addr = await getAddressFromCoords(pos.coords.latitude, pos.coords.longitude);
-      setCurrentAddress(addr);
+      setDeliveryLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       setAddressMode("current");
-    } catch {} finally {
+    } catch {
+      setLocationError("No se pudo obtener tu ubicación. Revisá el permiso o escribí la dirección.");
+    } finally {
       setGeoLoading(false);
     }
   };
@@ -76,31 +84,19 @@ export default function Cart() {
       navigate("/register");
       return;
     }
+    setOrderError("");
     setShowAddressModal(true);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      setPaymentReceipt(ev.target?.result as string);
-    };
-    reader.readAsDataURL(file);
-  };
-
   const confirmOrder = async () => {
-    if (!customer) return;
+    if (submitting.current || !customer || invalidItems.length) return;
     if (items.length === 0) return;
 
     const deliveryAddress = getDeliveryAddress();
     if (!deliveryAddress.trim()) return;
 
-    if (paymentMethod === "transfer" && !paymentReceipt) {
-      return;
-    }
-
-    setShowAddressModal(false);
+    submitting.current = true;
+    setOrderError("");
     setLoading(true);
     try {
       const result: any = await createOrderMutation.mutateAsync({
@@ -111,20 +107,20 @@ export default function Cart() {
           quantity: i.quantity,
         })),
         deliveryAddress,
+        ...(addressMode === "current" && deliveryLocation ? { deliveryLocation } : {}),
         customerPhone: customer.phone,
         paymentMethod,
-        paymentReceipt: paymentMethod === "transfer" ? (paymentReceipt || undefined) : undefined,
-        deliveryFee: deliveryFee.toFixed(2),
-        commission,
       });
       if (result.success) {
         setOrderId(result.order.id);
+        setShowAddressModal(false);
         setOrderPlaced(true);
         clearCart();
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setOrderError("No se pudo confirmar el pedido. Revisá que el comercio siga abierto y los productos sigan disponibles.");
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -137,7 +133,8 @@ export default function Cart() {
         </div>
         <h1 className="text-2xl font-bold text-gray-800 mb-2">Pedido confirmado!</h1>
         <p className="text-gray-500 text-sm mb-6">
-          Tu pedido #{orderId} ha sido recibido y esta siendo preparado.
+          Tu pedido #{orderId} fue recibido.
+          {paymentMethod === "transfer" && " Pagás por transferencia al repartidor cuando te entregue el pedido."}
         </p>
         <div className="w-full space-y-3">
           <button
@@ -254,6 +251,7 @@ export default function Cart() {
         <div className="flex gap-2">
           <button
             onClick={() => setPaymentMethod("cash")}
+            aria-pressed={paymentMethod === "cash"}
             className={`flex-1 h-11 flex items-center justify-center gap-2 rounded-xl border-2 text-xs font-bold transition-all ${
               paymentMethod === "cash"
                 ? "border-[#2E7D32] bg-green-50 text-[#2E7D32]"
@@ -265,6 +263,7 @@ export default function Cart() {
           </button>
           <button
             onClick={() => setPaymentMethod("transfer")}
+            aria-pressed={paymentMethod === "transfer"}
             className={`flex-1 h-11 flex items-center justify-center gap-2 rounded-xl border-2 text-xs font-bold transition-all ${
               paymentMethod === "transfer"
                 ? "border-[#2E7D32] bg-green-50 text-[#2E7D32]"
@@ -370,10 +369,17 @@ export default function Cart() {
                     {geoLoading ? "Obteniendo..." : "Ubicación actual"}
                   </p>
                   <p className="text-xs text-gray-500 truncate">
-                    {currentAddress || "Usá tu ubicación en tiempo real"}
+                    {deliveryLocation ? "Ubicación capturada para este pedido" : "Compartí el punto de entrega con el repartidor"}
                   </p>
                 </div>
               </button>
+              {locationError && <p role="alert" className="text-sm text-red-700">{locationError}</p>}
+              {addressMode === "current" && deliveryLocation && (
+                <label className="block text-xs text-gray-700">
+                  Dirección o referencia (opcional)
+                  <input type="text" maxLength={500} value={locationNote} onChange={(e) => setLocationNote(e.target.value)} className="mt-1 w-full rounded-lg border px-3 py-2" placeholder="Ej. portón azul, timbre 2" />
+                </label>
+              )}
             </div>
 
             <div className="flex items-center gap-2 mt-4 p-3 bg-gray-50 rounded-xl text-sm text-gray-600">
@@ -383,28 +389,17 @@ export default function Cart() {
 
             {paymentMethod === "transfer" && (
               <div className="mt-4 p-3 bg-green-50 rounded-xl border border-green-200">
-                <h3 className="text-sm font-semibold text-gray-800 mb-2">Datos de Transferencia</h3>
-                <p className="text-xs text-gray-600 mb-3 whitespace-pre-wrap">
-                  {settings.bank_transfer_info || "Consultar datos bancarios con soporte."}
+                <h3 className="text-sm font-semibold text-gray-800 mb-1">Transferencia al repartidor</h3>
+                <p className="text-xs text-gray-600">
+                  Pagás al repartidor asignado cuando recibas tu pedido. Él te indica a qué alias o cuenta transferir. No hace falta subir un comprobante para confirmar el pedido.
                 </p>
-                <div>
-                  <label className="text-[10px] lg:text-xs font-medium text-gray-700 block mb-1">
-                    Adjuntar comprobante *
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="w-full text-xs file:mr-4 file:py-1.5 file:px-3 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-green-100 file:text-[#2E7D32] hover:file:bg-green-200"
-                  />
-                  {paymentReceipt && <p className="text-xs text-[#2E7D32] mt-2 font-medium">✓ Comprobante listo</p>}
-                </div>
               </div>
             )}
 
+            {orderError && <p role="alert" className="mt-3 text-sm text-red-700">{orderError}</p>}
             <button
               onClick={confirmOrder}
-              disabled={loading || !getDeliveryAddress().trim() || (paymentMethod === "transfer" && !paymentReceipt)}
+              disabled={loading || !getDeliveryAddress().trim()}
               className="w-full h-12 mt-4 bg-[#2E7D32] text-white font-medium rounded-xl hover:bg-[#1B5E20] transition-all disabled:opacity-50 touch-target"
             >
               {loading ? "Procesando..." : "Confirmar pedido"}

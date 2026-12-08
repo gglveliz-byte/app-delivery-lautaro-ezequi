@@ -2,7 +2,7 @@ import { useParams, useNavigate } from "react-router";
 import { ArrowLeft, Star, Clock, Phone, MapPin, Plus, ShoppingCart } from "lucide-react";
 import { useCommerce, useProductsByCommerce } from "@/hooks/useDeliveryData";
 import { useCart } from "@/hooks/useCart";
-import { useCommerceEvents } from "@/hooks/useOrderEvents";
+import { useProductEvents, useCommercesEvents } from "@/hooks/useOrderEvents";
 import { trpc } from "@/providers/trpc";
 import { safeImage } from "@/lib/imageUtils";
 import { CustomerBottomNav } from "@/components/CustomerBottomNav";
@@ -34,7 +34,7 @@ export default function CommerceDetail() {
   const navigate = useNavigate();
   const { data: commerce, loading: loadingCommerce } = useCommerce(Number(id));
   const { data: allProducts, loading: loadingProducts } = useProductsByCommerce(Number(id));
-  const { addItem, totalItems, items } = useCart();
+  const { addItem, items } = useCart();
   const commerceItemsCount = items.filter(
     (item) => item.commerceId === Number(id)
   ).length;
@@ -53,7 +53,8 @@ export default function CommerceDetail() {
 
   // Escuchar cambios de productos y órdenes en tiempo real
   const commerceUtils = trpc.useUtils();
-  useCommerceEvents(Number(id), commerceUtils);
+  useProductEvents(commerceUtils);
+  useCommercesEvents(commerceUtils);
 
   const products = allProducts.filter((p: any) => p.isAvailable === "yes");
 

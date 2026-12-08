@@ -38,6 +38,9 @@ const AdminDashboard = lazy(() => import('./pages/admin/Dashboard'))
 const AdminCommerces = lazy(() => import('./pages/admin/Commerces'))
 const AdminDrivers = lazy(() => import('./pages/admin/Drivers'))
 const AdminOrders = lazy(() => import('./pages/admin/Orders'))
+const AdminCommissions = lazy(() => import('./pages/admin/Commissions'))
+const AdminCommercialTeam = lazy(() => import('./pages/admin/AdminCommercialTeam'))
+const CommercialPanel = lazy(() => import('./pages/commercial/CommercialPanel'))
 const AdminProducts = lazy(() => import('./pages/admin/Products'))
 const AdminSettings = lazy(() => import('./pages/admin/Settings'))
 
@@ -118,8 +121,12 @@ function AnimatedRoutes() {
         <Route path="/admin/commerces" element={<SessionGuard role="admin"><AdminCommerces /></SessionGuard>} />
         <Route path="/admin/drivers" element={<SessionGuard role="admin"><AdminDrivers /></SessionGuard>} />
         <Route path="/admin/orders" element={<SessionGuard role="admin"><AdminOrders /></SessionGuard>} />
+        <Route path="/admin/commissions" element={<SessionGuard role="admin"><AdminCommissions /></SessionGuard>} />
+        <Route path="/admin/equipo-comercial" element={<SessionGuard role="admin"><AdminCommercialTeam /></SessionGuard>} />
         <Route path="/admin/products" element={<SessionGuard role="admin"><AdminProducts /></SessionGuard>} />
         <Route path="/admin/settings" element={<SessionGuard role="admin"><AdminSettings /></SessionGuard>} />
+
+        <Route path="/comercial" element={<CommercialPanel />} />
 
         {/* Auth & Legal */}
         <Route path="/login" element={<PageTransition><Login /></PageTransition>} />

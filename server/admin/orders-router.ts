@@ -4,7 +4,6 @@
  * ==============================================================================
  * Maneja la gestión completa de pedidos para el administrador:
  * - Listado enriquecido con desglose contable dinámico multi-comercio
- * - Conciliación y liquidación (toggleCommerceSettled, toggleDriverSettled)
  * - Detalle exhaustivo de pedido (ítems, cliente, repartidor, comercios)
  * - Actualización de estado con soporte para "payment_rejected", liquidación
  *   automática de ganancias de repartidor al entregar y liberación de repartidores
@@ -13,7 +12,7 @@
  */
 
 import { z } from "zod";
-import { eq, desc, inArray } from "drizzle-orm";
+import { and, eq, desc, inArray } from "drizzle-orm";
 import { getDb } from "../queries/connection";
 import {
   orders,
@@ -29,7 +28,7 @@ import { adminQuery } from "../middleware";
 import { emit } from "../events";
 
 export const adminOrdersProcedures = {
-  // Listado enriquecido de pedidos con desglose financiero multi-comercio
+  // Listado enriquecido de pedidos (las liquidaciones se gestionan en Comisiones)
   orders: adminQuery.query(async () => {
     const db = getDb();
     const allOrders = await db.select().from(orders).orderBy(desc(orders.createdAt));
@@ -49,65 +48,16 @@ export const adminOrdersProcedures = {
       }
 
       let driverName = "";
-      let driverCommissionRate = 75;
       if (order.driverId) {
-        const drv = await db.select().from(drivers).where(eq(drivers.id, order.driverId));
-        if (drv.length > 0) {
-          driverName = drv[0].name;
-          driverCommissionRate = parseFloat(drv[0].commissionRate || "75.00");
-        }
+        const [driver] = await db.select({ name: drivers.name })
+          .from(drivers).where(eq(drivers.id, order.driverId));
+        driverName = driver?.name ?? "";
       }
 
-      // Soporte multi-comercio para cálculo de comisiones exacto por ítem
-      let totalCommerceCommission = 0;
-      let primaryCommerceName = "";
-      if (items.length > 0) {
-        const commerceIds = [...new Set(items.map((i) => i.commerceId))];
-        const coms = await db
-          .select()
-          .from(commerces)
-          .where(inArray(commerces.id, commerceIds));
-
-        const commMap = new Map<number, { name: string; rate: number }>();
-        coms.forEach((c) => {
-          commMap.set(c.id, {
-            name: c.name,
-            rate: parseFloat(c.commissionRate || "10.00"),
-          });
-        });
-
-        if (coms.length > 0) primaryCommerceName = coms[0].name;
-
-        for (const item of items) {
-          const itemTotal = parseFloat(item.total || "0");
-          const cData = commMap.get(item.commerceId);
-          const rate = cData ? cData.rate : 10;
-          totalCommerceCommission += itemTotal * (rate / 100);
-        }
-      }
-
-      const totalFee = parseFloat(order.deliveryFee || "0");
-      const subtotal = parseFloat(order.subtotal || "0");
-
-      const driverCut = totalFee * (driverCommissionRate / 100);
-      const adminDeliveryCommission = totalFee - driverCut;
-
-      let commerceOwed = 0;
-      let commerceAction = "cobrar";
-      let driverOwed = 0;
-      let driverAction = "cobrar";
-
-      if (order.paymentMethod === "transfer") {
-        commerceOwed = subtotal - totalCommerceCommission;
-        commerceAction = "pagar";
-        driverOwed = driverCut;
-        driverAction = "pagar";
-      } else {
-        commerceOwed = totalCommerceCommission;
-        commerceAction = "cobrar";
-        driverOwed = adminDeliveryCommission;
-        driverAction = "cobrar";
-      }
+      const commerceIds = [...new Set(items.map((item) => item.commerceId))];
+      const commerceNames = commerceIds.length
+        ? await db.select({ name: commerces.name }).from(commerces).where(inArray(commerces.id, commerceIds))
+        : [];
 
       enrichedOrders.push({
         ...order,
@@ -115,47 +65,12 @@ export const adminOrdersProcedures = {
         customerName,
         customerPhone,
         driverName,
-        commerceName: primaryCommerceName,
-        commerceCommission: totalCommerceCommission.toFixed(2),
-        commerceOwed: Math.max(0, commerceOwed).toFixed(2),
-        commerceAction,
-        driverOwed: Math.max(0, driverOwed).toFixed(2),
-        driverAction,
+        commerceName: commerceNames.map((commerce) => commerce.name).join(", "),
       });
     }
 
     return enrichedOrders;
   }),
-
-  // Alternar estado de liquidación de comercio
-  toggleCommerceSettled: adminQuery
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
-      const db = getDb();
-      const order = await db.select().from(orders).where(eq(orders.id, input.id));
-      if (order.length === 0) return { success: false };
-      await db
-        .update(orders)
-        .set({ commerceSettled: !order[0].commerceSettled, updatedAt: new Date() })
-        .where(eq(orders.id, input.id));
-      emit("admin:dashboard", { type: "dashboard_update" });
-      return { success: true };
-    }),
-
-  // Alternar estado de liquidación de repartidor
-  toggleDriverSettled: adminQuery
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
-      const db = getDb();
-      const order = await db.select().from(orders).where(eq(orders.id, input.id));
-      if (order.length === 0) return { success: false };
-      await db
-        .update(orders)
-        .set({ driverSettled: !order[0].driverSettled, updatedAt: new Date() })
-        .where(eq(orders.id, input.id));
-      emit("admin:dashboard", { type: "dashboard_update" });
-      return { success: true };
-    }),
 
   // Detalle profundo de pedido para inspección del administrador
   orderDetail: adminQuery
@@ -220,14 +135,16 @@ export const adminOrdersProcedures = {
       const result = await db.transaction(async (tx) => {
         const existingOrder = await tx.select().from(orders).where(eq(orders.id, input.id)).for("update");
         if (!existingOrder[0]) throw new Error("Pedido no encontrado");
+        if (existingOrder[0].transferRecipient === "driver" &&
+          (input.status === "pending_payment" || input.status === "payment_rejected")) {
+          throw new Error("La transferencia directa al repartidor no requiere aprobación.");
+        }
 
         const updateData: Partial<typeof orders.$inferInsert> = {
           status: input.status,
           updatedAt: new Date(),
         };
         if (input.driverId !== undefined) updateData.driverId = input.driverId;
-
-        await tx.update(orders).set(updateData).where(eq(orders.id, input.id));
 
         // Sincronizar estados de comercio
         if (["preparing", "ready_for_pickup", "picked_up"].includes(input.status)) {
@@ -258,7 +175,7 @@ export const adminOrdersProcedures = {
           const existingEarnings = await tx
             .select()
             .from(driverEarnings)
-            .where(eq(driverEarnings.orderId, input.id));
+            .where(and(eq(driverEarnings.orderId, input.id), eq(driverEarnings.type, "delivery_fee")));
 
           if (existingEarnings.length === 0) {
             const drv = await tx.select().from(drivers).where(eq(drivers.id, targetDriverId));
@@ -270,6 +187,7 @@ export const adminOrdersProcedures = {
               driverId: targetDriverId,
               orderId: input.id,
               amount: earnedAmount,
+              date: new Date().toISOString().slice(0, 10),
             });
           }
         }
@@ -279,6 +197,8 @@ export const adminOrdersProcedures = {
           await tx.update(drivers).set({ status: "online" }).where(eq(drivers.id, targetDriverId));
         }
 
+        // Captura contable: la entrega debe quedar después del registro del flete.
+        await tx.update(orders).set(updateData).where(eq(orders.id, input.id));
         const updated = await tx.select().from(orders).where(eq(orders.id, input.id));
         return updated[0];
       });

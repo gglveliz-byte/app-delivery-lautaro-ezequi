@@ -273,7 +273,7 @@ export function useUpdatePaymentReceipt() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: { orderId: number; receipt: string }) => trpcMutate<any>("order.updatePaymentReceipt", input),
-    onSuccess: (result: any, variables: any) => {
+    onSuccess: (_result: any, variables: any) => {
       queryClient.invalidateQueries({ queryKey: ["order.getById", variables.orderId] });
     },
   });

@@ -1,14 +1,36 @@
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery, merchantQuery } from "./middleware";
 import { getDb } from "./queries/connection";
-import { commerces, products, orderItems, orders, orderCommerceStatus, drivers, orderStatusHistory, users } from "@db/schema";
+import { commerces, products, orderItems, orders, users } from "@db/schema";
 import { eq, and, like } from "drizzle-orm";
 import { emit } from "./events";
+import { markOrderCommerceReady } from "./order-readiness";
+import { readCommissionBalance } from "./queries/commission-balance";
+
+const publicCommerce = {
+  id: commerces.id,
+  name: commerces.name,
+  description: commerces.description,
+  logo: commerces.logo,
+  coverImage: commerces.coverImage,
+  categoryId: commerces.categoryId,
+  address: commerces.address,
+  phone: commerces.phone,
+  minOrder: commerces.minOrder,
+  deliveryTime: commerces.deliveryTime,
+  rating: commerces.rating,
+  status: commerces.status,
+  isOpen: commerces.isOpen,
+  openHours: commerces.openHours,
+  lat: commerces.lat,
+  lng: commerces.lng,
+};
 
 export const commerceRouter = createRouter({
   list: publicQuery.query(async () => {
     const db = getDb();
-    return db.select().from(commerces).where(eq(commerces.status, "active"));
+    return db.select(publicCommerce).from(commerces).where(eq(commerces.status, "active"));
   }),
 
   // Returns the commerce owned by the currently authenticated merchant
@@ -20,19 +42,28 @@ export const commerceRouter = createRouter({
 
   getById: publicQuery
     .input(z.object({ id: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       const db = getDb();
-      const commerce = await db.select().from(commerces).where(eq(commerces.id, input.id));
-      if (commerce.length === 0) return null;
-      const prods = await db.select().from(products).where(eq(products.commerceId, input.id));
-      return { ...commerce[0], products: prods };
+      const own = ctx.merchant
+        ? and(eq(commerces.id, input.id), eq(commerces.merchantUserId, ctx.merchant.id))
+        : undefined;
+      const privileged = ctx.admin || own
+        ? (await db.select().from(commerces).where(ctx.admin ? eq(commerces.id, input.id) : own))[0]
+        : undefined;
+      const shop = privileged ?? (await db.select(publicCommerce).from(commerces)
+        .where(and(eq(commerces.id, input.id), eq(commerces.status, "active"))))[0];
+      if (!shop) return null;
+      const prods = await db.select().from(products).where(privileged
+        ? eq(products.commerceId, input.id)
+        : and(eq(products.commerceId, input.id), eq(products.isAvailable, "yes")));
+      return { ...shop, products: prods };
     }),
 
   getByCategory: publicQuery
     .input(z.object({ categoryId: z.number() }))
     .query(async ({ input }) => {
       const db = getDb();
-      return db.select().from(commerces).where(
+      return db.select(publicCommerce).from(commerces).where(
         and(eq(commerces.categoryId, input.categoryId), eq(commerces.status, "active"))
       );
     }),
@@ -41,7 +72,7 @@ export const commerceRouter = createRouter({
     .input(z.object({ query: z.string() }))
     .query(async ({ input }) => {
       const db = getDb();
-      return db.select().from(commerces).where(
+      return db.select(publicCommerce).from(commerces).where(
         and(like(commerces.name, `%${input.query}%`), eq(commerces.status, "active"))
       );
     }),
@@ -106,11 +137,22 @@ export const commerceRouter = createRouter({
       return { ...commerce[0], isOpen: newStatus };
     }),
 
-  getStats: publicQuery
+  commissionBalance: merchantQuery
+    .input(z.object({ id: z.number().int().positive() }))
+    .query(async ({ input, ctx }) => {
+      const [commerce] = await getDb().select({ id: commerces.id }).from(commerces)
+        .where(and(eq(commerces.id, input.id), eq(commerces.merchantUserId, ctx.merchant.id)));
+      if (!commerce) throw new TRPCError({ code: "FORBIDDEN", message: "No puedes consultar ese comercio" });
+      return readCommissionBalance("commerce", input.id);
+    }),
+
+  getStats: merchantQuery
     .input(z.object({ id: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       const db = getDb();
-      const [commerce] = await db.select().from(commerces).where(eq(commerces.id, input.id));
+      const [commerce] = await db.select().from(commerces)
+        .where(and(eq(commerces.id, input.id), eq(commerces.merchantUserId, ctx.merchant.id)));
+      if (!commerce) throw new TRPCError({ code: "FORBIDDEN", message: "No puedes consultar ese comercio" });
       const prods = await db.select().from(products).where(eq(products.commerceId, input.id));
 
       const orderItemsForCommerce = await db
@@ -177,68 +219,7 @@ export const commerceRouter = createRouter({
       };
     }),
 
-  markReady: merchantQuery
-    .input(z.object({ orderId: z.number(), commerceId: z.number() }))
-    .mutation(async ({ input, ctx }) => {
-      const db = getDb();
-
-      // Verify the commerce owns items in this order
-      const orderItemsResult = await db
-        .select()
-        .from(orderItems)
-        .where(and(eq(orderItems.orderId, input.orderId), eq(orderItems.commerceId, input.commerceId)));
-
-      if (orderItemsResult.length === 0) {
-        throw new Error("Este comercio no tiene items en este pedido");
-      }
-
-      // Update the commerce status to ready_for_pickup
-      const result = await db.transaction(async (tx) => {
-        await tx
-          .update(orderCommerceStatus)
-          .set({ status: "ready_for_pickup", updatedAt: new Date() })
-          .where(and(eq(orderCommerceStatus.orderId, input.orderId), eq(orderCommerceStatus.commerceId, input.commerceId)));
-
-        // Check if all commerces for this order are ready
-        const allStatuses = await tx
-          .select()
-          .from(orderCommerceStatus)
-          .where(eq(orderCommerceStatus.orderId, input.orderId));
-
-        const allReady = allStatuses.every(s => s.status === "ready_for_pickup");
-
-        if (allReady) {
-          // Update order status to ready_for_pickup
-          await tx
-            .update(orders)
-            .set({ status: "ready_for_pickup", updatedAt: new Date() })
-            .where(eq(orders.id, input.orderId));
-
-          await tx.insert(orderStatusHistory).values({
-            orderId: input.orderId,
-            status: "ready_for_pickup",
-            notes: "Todos los comercios listos para retirar",
-          });
-
-          // Notify online drivers
-          const onlineDrivers = await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.status, "online"));
-          onlineDrivers.forEach((driver) => {
-            emit(`driver:${driver.id}`, { type: "new_available", orderId: input.orderId });
-          });
-
-          emit(`order:${input.orderId}`, { type: "status_update", status: "ready_for_pickup" });
-        }
-
-        // Emit commerce ready event
-        emit(`commerce:${input.commerceId}`, { type: "commerce_ready", orderId: input.orderId });
-        emit(`order:${input.orderId}`, { type: "commerce_ready", commerceId: input.commerceId });
-        emit("admin:dashboard", { type: "dashboard_update" });
-
-        return { allReady };
-      });
-
-      return result;
-    }),
+  markReady: markOrderCommerceReady,
 
   registerDeviceToken: merchantQuery
     .input(z.object({ token: z.string() }))
