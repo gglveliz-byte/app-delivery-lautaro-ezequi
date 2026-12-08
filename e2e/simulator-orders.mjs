@@ -31,7 +31,44 @@ async function staffLogin(page, baseURL, { email, phone, password: credential, p
   await route(page, pathname);
 }
 
-export async function runOrdersSimulator({ browser, baseURL, fixture = seed, artifactsDir, evidence }) {
+async function assertDecodedBasemap(page, label) {
+  const selector = `[aria-label="${label}"] .leaflet-tile-loaded`;
+  await page.waitForFunction((tiles) => [...document.querySelectorAll(tiles)].some(
+    (image) => image.complete && image.naturalWidth > 0 && image.naturalHeight > 0
+  ), selector, { timeout: 20_000 });
+}
+
+export async function runMerchantBasemap({ browser, baseURL, evidence }) {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, locale: "es-AR" });
+  try {
+    const merchant = await context.newPage();
+    await staffLogin(merchant, baseURL, {
+      email: seed.merchantEmail, password: seed.merchantPassword, pathname: "/commerce",
+    });
+    const tileRoute = "https://tile.openstreetmap.org/**/*.png";
+    const failTile = (request) => request.abort();
+    await merchant.route(tileRoute, failTile);
+    await merchant.goto("/commerce/profile");
+    await button(merchant, "Ubicación").click();
+    const mapRoot = merchant.locator('[aria-label="Mapa de ubicación del comercio"]');
+    // Pick a point without saving it; retry must retain its exact marker.
+    await mapRoot.click({ position: { x: 100, y: 100 } });
+    const marker = mapRoot.locator(".leaflet-marker-icon");
+    await marker.evaluate((element) => { element.dataset.retryMarker = "kept"; });
+    const retry = button(merchant, "Reintentar");
+    await visible(retry);
+    await merchant.unroute(tileRoute, failTile);
+    await retry.click();
+    await assertDecodedBasemap(merchant, "Mapa de ubicación del comercio");
+    await visible(mapRoot.locator('[data-retry-marker="kept"]'));
+    assert.equal(await retry.isVisible(), false, "El aviso desaparece al cargar el mapa");
+    await evidence?.(merchant, "mapa-real-comercio");
+  } finally {
+    await context.close();
+  }
+}
+
+export async function runOrdersSimulator({ browser, baseURL, fixture = seed, artifactsDir, evidence, useRealTiles }) {
   const origin = new URL(baseURL);
   assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname), "Simulador de pedidos: solo localhost");
   const details = { ...seed, ...fixture };
@@ -129,7 +166,7 @@ export async function runOrdersSimulator({ browser, baseURL, fixture = seed, art
 
       step = `aceptar y preparar orden ${orderId} en el comercio`;
       await merchant.goto("/commerce/orders");
-      await merchant.getByPlaceholder("Buscar por # de pedido o cliente...").fill(String(orderId));
+      await merchant.getByRole("textbox", { name: "Buscar pedido" }).fill(String(orderId));
       await visible(merchant.getByText(`Pedido #${orderId}`, { exact: true }));
       await button(merchant, "Aceptar y Preparar").click();
       await button(merchant, "Marcar como Listo para Retiro").click();
@@ -155,6 +192,11 @@ export async function runOrdersSimulator({ browser, baseURL, fixture = seed, art
       await visible(customer.getByText("Repartidor en camino", { exact: true }));
       const map = customer.locator('[aria-label="Mapa del pedido"].leaflet-container');
       await visible(map);
+      if (useRealTiles) {
+        step = `cargar teselas reales del pedido ${orderId} en cliente y repartidor`;
+        await assertDecodedBasemap(customer, "Mapa del pedido");
+        await assertDecodedBasemap(driver, "Mapa del reparto");
+      }
       const follow = button(customer, "Seguir al repartidor en el mapa");
       if (payment === "Transferencia") {
         step = `propagar movimiento GPS con el repartidor en el detalle de la orden ${orderId}`;
@@ -216,9 +258,9 @@ export async function runOrdersSimulator({ browser, baseURL, fixture = seed, art
   }
 }
 
-export async function runOrders({ browser, baseURL, evidence, accounts, commercial }) {
+export async function runOrders({ browser, baseURL, evidence, accounts, commercial, useRealTiles }) {
   const result = await runOrdersSimulator({
-    browser, baseURL, evidence,
+    browser, baseURL, evidence, useRealTiles,
     fixture: {
       ...(commercial?.shopName ? { shopName: commercial.shopName } : {}),
       ...(commercial?.productName ? { productName: commercial.productName } : {}),
@@ -231,6 +273,7 @@ export async function runOrders({ browser, baseURL, evidence, accounts, commerci
   return {
     checks: [
       "Cliente: registro y acceso desde una sesión nueva.",
+      ...(useRealTiles ? ["Teselas reales: comercio, cliente y repartidor. Reintentar conserva el marcador."] : []),
       ...result.orders.map(({ orderId, payment, liveGpsChecked }) =>
         `Pedido #${orderId} (${payment}): compra, preparación, retiro, seguimiento con mapa y entrega.${liveGpsChecked ? " El marcador avanza con el GPS desde el detalle del repartidor." : ""}`,
       ),

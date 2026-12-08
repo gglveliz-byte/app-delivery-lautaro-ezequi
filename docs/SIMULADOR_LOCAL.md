@@ -57,4 +57,6 @@ npm run simulator:test
 
 Si cambiaste el puerto, define `YA_SIM_URL` con la URL local del simulador. Si ya tienes Chromium, puedes indicar su binario en `YA_SIM_CHROMIUM`. El recorrido usa sesiones aisladas para cada rol y el servidor real contra PostgreSQL. Para que no dependa de proveedores, las teselas del mapa se sustituyen por una cuadrícula de prueba y el navegador no envía ningún dato a servicios externos.
 
+Para comprobar el mapa con internet y `curl` instalado, repite el comando con la variable `YA_SIM_REAL_TILES=1` (PowerShell: `$env:YA_SIM_REAL_TILES="1"`). Solo se envían solicitudes de imágenes de OpenStreetMap correspondientes a coordenadas ficticias, sin cookies, direcciones ni datos de cuenta. El modo real exige que el navegador decodifique teselas del proveedor en el comercio, el cliente y el repartidor; `resultado.json` distingue el modo usado.
+
 Al terminar, revisa `.simulator/evidence/resultado.json` y las capturas PNG. Si un paso falla, el reporte indica en cuál se detuvo. Reinicia el simulador con una base nueva para obtener una corrida limpia.

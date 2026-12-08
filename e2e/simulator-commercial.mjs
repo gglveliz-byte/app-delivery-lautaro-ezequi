@@ -96,10 +96,51 @@ async function run(browser, mode, viewport, { app, email, secret, evidence }) {
     await merchant.getByRole('button', { name: 'Crear producto' }).click();
     await visible(merchant.getByText(product, { exact: true }));
     await record(merchant, 'merchant-product-published');
-    await merchant.getByRole('button', { name: 'Volver', exact: true }).click();
+    await merchant.getByRole('link', { name: 'Inicio', exact: true }).click();
     await merchant.waitForURL('**/commerce');
     await visible(merchant.getByText('Tienda Abierta', { exact: true }));
     await record(merchant, 'merchant-opened-shop');
+
+    if (mode === 'mobile') {
+      // Also cover compact Android widths rather than assuming the 390px layout fits.
+      await merchant.setViewportSize({ width: 320, height: 740 });
+      const nav = merchant.getByRole('navigation', { name: 'Navegación principal móvil' });
+      await visible(merchant.getByRole('heading', { name: 'Pedidos que requieren atención' }));
+      await record(merchant, 'merchant-home-320');
+      await nav.getByRole('link', { name: 'Productos', exact: true }).click();
+      await visible(merchant.getByText(product, { exact: true }));
+      await merchant.getByRole('combobox', { name: 'Categoría de productos' }).selectOption('Panadería');
+      const card = merchant.getByRole('article').filter({ hasText: product });
+      const availability = card.getByRole('button', { name: /Disponibilidad/ });
+      await availability.click();
+      await merchant.waitForFunction((productName) => [...document.querySelectorAll('article')].some((card) =>
+        card.innerText.includes(productName) && card.innerText.includes('Pausado')), product);
+      await availability.click();
+      await merchant.waitForFunction((productName) => [...document.querySelectorAll('article')].some((card) =>
+        card.innerText.includes(productName) && card.innerText.includes('Activo')), product);
+      await card.getByRole('button', { name: /Editar/ }).click();
+      assert.equal(await merchant.getByPlaceholder('Ej: Hamburguesa Doble').inputValue(), product);
+      await merchant.getByRole('button', { name: 'Cerrar modal' }).click();
+      await record(merchant, 'merchant-products-320');
+      await nav.getByRole('link', { name: 'Perfil', exact: true }).click();
+      await visible(merchant.getByLabel('Nombre de la tienda'));
+      assert.equal(await merchant.getByRole('main').getByRole('button', { name: 'Guardar', exact: true }).count(), 1);
+      await merchant.getByLabel('Horario', { exact: true }).fill('Lun a vie 10 a 20');
+      await merchant.getByRole('button', { name: 'Fotos', exact: true }).click();
+      await visible(merchant.getByText('Cambiar logo', { exact: true }));
+      await record(merchant, 'merchant-profile-photos-320');
+      await merchant.getByRole('button', { name: 'Datos', exact: true }).click();
+      assert.equal(await merchant.getByLabel('Horario', { exact: true }).inputValue(), 'Lun a vie 10 a 20');
+      await merchant.getByRole('button', { name: 'Guardar', exact: true }).click();
+      await visible(merchant.getByRole('button', { name: 'Guardado', exact: true }));
+      await merchant.reload();
+      await visible(merchant.getByLabel('Horario', { exact: true }));
+      assert.equal(await merchant.getByLabel('Horario', { exact: true }).inputValue(), 'Lun a vie 10 a 20');
+      await record(merchant, 'merchant-profile-data-320');
+      await nav.getByRole('link', { name: 'Resumen', exact: true }).click();
+      await visible(merchant.getByRole('heading', { name: 'Resumen de ventas' }));
+      await record(merchant, 'merchant-stats-320');
+    }
 
     await sales.getByRole('button', { name: 'Volver a comercios' }).click();
     await sales.getByRole('textbox', { name: 'Buscar comercio o responsable' }).fill(shop);

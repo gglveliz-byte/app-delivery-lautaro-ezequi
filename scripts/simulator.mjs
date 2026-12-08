@@ -153,8 +153,13 @@ try {
     const browserEnv = { ...env, YA_SIM_URL: base };
     delete browserEnv.DATABASE_URL;
     delete browserEnv.APP_SECRET;
-    for (const key of ["YA_SIM_CHROMIUM", "YA_SIM_PLAYWRIGHT", "YA_SIM_EVIDENCE", "PLAYWRIGHT_BROWSERS_PATH"]) {
+    for (const key of ["YA_SIM_CHROMIUM", "YA_SIM_PLAYWRIGHT", "YA_SIM_EVIDENCE", "PLAYWRIGHT_BROWSERS_PATH", "YA_SIM_REAL_TILES"]) {
       if (process.env[key]) browserEnv[key] = process.env[key];
+    }
+    if (browserEnv.YA_SIM_REAL_TILES === "1") {
+      for (const key of ["HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "CURL_CA_BUNDLE", "SSL_CERT_FILE", "SSL_CERT_DIR"]) {
+        if (process.env[key]) browserEnv[key] = process.env[key];
+      }
     }
     await runNode([join(root, "e2e", "simulator.mjs")], browserEnv, "El recorrido de navegador falló; revisa resultado.json.");
     cleanup(0);

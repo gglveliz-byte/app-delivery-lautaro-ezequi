@@ -1,13 +1,11 @@
-import { useNavigate } from "react-router";
 import {
-  ArrowLeft, TrendingUp, ShoppingBag, DollarSign, Star,
+  ShoppingBag, DollarSign, TrendingUp,
   Award, BarChart2
 } from "lucide-react";
 import { useCommerceStats, useMerchantCommerceId } from "@/hooks/useDeliveryData";
-import CommerceLayout from "@/components/CommerceLayout";
+import CommerceLayout, { CommerceHeading, commercePageClass } from "@/components/CommerceLayout";
 
 export default function CommerceStats() {
-  const navigate = useNavigate();
   const { commerceId } = useMerchantCommerceId();
   const { data: stats, loading } = useCommerceStats(commerceId || 0);
 
@@ -39,95 +37,24 @@ export default function CommerceStats() {
 
   return (
     <CommerceLayout>
-      <div className="px-4 min-[380px]:px-6 py-4 sm:py-6 max-w-5xl mx-auto space-y-4 min-[380px]:space-y-5">
+      <div className={commercePageClass}>
         
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 bg-white rounded-2xl min-[380px]:rounded-3xl p-3 min-[380px]:p-4.5 border border-slate-200/80 shadow-2xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => navigate("/commerce")}
-              className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition-colors flex-shrink-0"
-              aria-label="Volver"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="text-sm min-[360px]:text-base font-extrabold text-slate-800 truncate">
-                Rendimiento & Métricas
-              </h1>
-              <p className="text-[10px] text-slate-400 truncate">
-                Balance de ventas y productos destacados
-              </p>
+        <CommerceHeading title="Resumen de ventas"></CommerceHeading>
+
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {[
+            { title: "Ventas brutas", value: `$${Number(stats.totalSales || 0).toFixed(2)}`, Icon: DollarSign },
+            { title: "Entregados", value: stats.totalOrders || 0, Icon: ShoppingBag },
+            { title: "Ticket medio", value: `$${Number(stats.avgTicket || 0).toFixed(2)}`, Icon: TrendingUp },
+          ].map(({ title, value, Icon }) => (
+            <div key={title} className="min-w-0 rounded-xl border border-slate-200 bg-white p-2.5">
+              <p className="flex items-center gap-1.5 text-xs text-slate-600"><Icon className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />{title}</p>
+              <p className="mt-1 break-words text-xl font-extrabold tabular-nums">{value}</p>
             </div>
-          </div>
+          ))}
         </div>
 
-        {/* 4 KPI Cards */}
-        <div className="grid grid-cols-1 min-[340px]:grid-cols-2 lg:grid-cols-4 gap-2.5 min-[380px]:gap-3.5">
-          
-          <div className="bg-white rounded-2xl min-[380px]:rounded-3xl border border-slate-200/80 p-3.5 min-[380px]:p-4.5 shadow-2xs">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] min-[360px]:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Ventas Totales
-              </span>
-              <div className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-                <DollarSign className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="text-lg min-[360px]:text-2xl font-black text-slate-800 tracking-tight">
-              ${stats.totalSales ? parseFloat(stats.totalSales).toFixed(2) : "0.00"}
-            </p>
-            <p className="text-[10px] text-emerald-600 font-medium mt-0.5">Ingresos brutos</p>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 min-[360px]:p-4 shadow-2xs">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] min-[360px]:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Pedidos Entregados
-              </span>
-              <div className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
-                <ShoppingBag className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="text-lg min-[360px]:text-2xl font-black text-slate-800 tracking-tight">
-              {stats.totalOrders || 0}
-            </p>
-            <p className="text-[10px] text-blue-600 font-medium mt-0.5">Completados con éxito</p>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 min-[360px]:p-4 shadow-2xs">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] min-[360px]:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Ticket Promedio
-              </span>
-              <div className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
-                <TrendingUp className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="text-lg min-[360px]:text-2xl font-black text-slate-800 tracking-tight">
-              ${stats.avgTicket ? parseFloat(stats.avgTicket).toFixed(2) : "0.00"}
-            </p>
-            <p className="text-[10px] text-purple-600 font-medium mt-0.5">Por cada pedido</p>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-3 min-[360px]:p-4 shadow-2xs">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[10px] min-[360px]:text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Catálogo
-              </span>
-              <div className="w-7 h-7 min-[360px]:w-8 min-[360px]:h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
-                <Star className="w-4 h-4" />
-              </div>
-            </div>
-            <p className="text-lg min-[360px]:text-2xl font-black text-slate-800 tracking-tight">
-              {stats.totalProducts || 0}
-            </p>
-            <p className="text-[10px] text-amber-600 font-medium mt-0.5">Productos en carta</p>
-          </div>
-
-        </div>
-
+        <div className="grid items-start gap-2 lg:grid-cols-2">
         {/* Daily Sales Bar Chart */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-3 min-[360px]:p-4 shadow-2xs">
           <div className="flex items-center justify-between mb-3">
@@ -228,6 +155,7 @@ export default function CommerceStats() {
           )}
         </div>
 
+        </div>
       </div>
     </CommerceLayout>
   );

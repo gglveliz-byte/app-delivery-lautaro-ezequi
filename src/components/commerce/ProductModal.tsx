@@ -4,6 +4,7 @@ import { X, Camera, Image as ImageIcon, Sparkles } from "lucide-react";
 interface ProductModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onDelete?: () => void;
   onSave: (form: {
     name: string;
     description: string;
@@ -39,6 +40,7 @@ function readFileAsDataURL(file: File): Promise<string> {
 export default function ProductModal({
   isOpen,
   onClose,
+  onDelete,
   onSave,
   initialData,
   saving = false,
@@ -78,12 +80,12 @@ export default function ProductModal({
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 overflow-hidden">
       {/* Container: Fullscreen on mobile (240x320 friendly), rounded dialog on tablet/desktop */}
-      <div className="w-full h-full sm:h-auto sm:max-h-[90vh] sm:max-w-md bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom duration-200">
+      <div role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" className="w-full h-dvh sm:h-auto sm:max-h-[90dvh] sm:max-w-md bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom duration-200">
         
         {/* Header - Fixed */}
-        <div className="flex items-center justify-between px-3 min-[360px]:px-5 py-2.5 min-[360px]:py-3.5 border-b border-slate-100 bg-white flex-shrink-0">
+        <div className="flex items-center justify-between px-3 pt-[max(0.5rem,env(safe-area-inset-top,0px))] pb-1 border-b border-slate-100 bg-white flex-shrink-0">
           <div className="min-w-0 pr-2">
-            <h2 className="text-sm min-[360px]:text-base font-bold text-slate-800 truncate">
+            <h2 id="product-dialog-title" className="text-sm min-[360px]:text-base font-bold text-slate-800 truncate">
               {initialData ? "Editar producto" : "Nuevo producto"}
             </h2>
             <p className="text-[10px] min-[360px]:text-xs text-slate-400 truncate">
@@ -101,7 +103,7 @@ export default function ProductModal({
         </div>
 
         {/* Scrollable Form Body */}
-        <form id="product-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-3 min-[360px]:px-5 py-3 space-y-3 min-[360px]:space-y-4 text-xs min-[360px]:text-sm">
+        <form id="product-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-3 min-[360px]:px-5 py-3 space-y-2.5 text-xs min-[360px]:text-sm">
           
           {/* Product Name */}
           <div>
@@ -119,7 +121,7 @@ export default function ProductModal({
           </div>
 
           {/* Price & Unit Type Grid */}
-          <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2 min-[360px]:gap-3">
+          <div className="grid grid-cols-2 gap-2 min-[360px]:gap-3">
             <div>
               <label className="block text-[10px] min-[360px]:text-xs font-bold text-slate-600 uppercase tracking-wider mb-1">
                 Precio ($) <span className="text-red-500">*</span>
@@ -345,14 +347,14 @@ export default function ProductModal({
         </form>
 
         {/* Footer - Fixed Action Buttons */}
-        <div className="p-2.5 min-[360px]:p-3 border-t border-slate-100 bg-white flex items-center gap-2 flex-shrink-0">
+        <div className="px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] border-t border-slate-100 bg-white flex items-center gap-2 flex-shrink-0">
           <button
             type="button"
-            onClick={onClose}
+            onClick={onDelete ?? onClose}
             disabled={saving}
             className="flex-1 h-9 min-[360px]:h-10 rounded-xl border border-slate-200 text-slate-600 font-semibold hover:bg-slate-100 active:scale-98 transition-all text-xs min-[360px]:text-sm"
           >
-            Cancelar
+            {onDelete ? "Eliminar" : "Cancelar"}
           </button>
           <button
             type="submit"

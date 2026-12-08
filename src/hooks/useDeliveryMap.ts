@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { ARGENTINA_OVERVIEW } from "@/lib/mapCoordinates";
@@ -10,7 +10,8 @@ export function useDeliveryMap({ scrollWheelZoom = false }: { scrollWheelZoom?: 
   const [container, containerRef] = useState<HTMLDivElement | null>(null);
   const [map, setMap] = useState<L.Map | null>(null);
   const [tileState, setTileState] = useState<TileState>("loading");
-  const [retry, setRetry] = useState(0);
+  const retryRef = useRef<(() => void) | null>(null);
+  const retryTiles = useCallback(() => retryRef.current?.(), []);
 
   useEffect(() => {
     if (!container) return;
@@ -20,19 +21,39 @@ export function useDeliveryMap({ scrollWheelZoom = false }: { scrollWheelZoom?: 
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     });
-    let loaded = false;
-    let failed = false;
+    let timeout: number | undefined;
     let raf = 0;
-    const loading = () => { loaded = false; failed = false; };
-    const loadedTile = () => { loaded = true; setTileState("ready"); };
-    const failedTile = () => { failed = true; };
-    const settled = () => { if (failed && !loaded) setTileState("unavailable"); };
-    tiles.on("loading", loading).on("tileload", loadedTile).on("tileerror", failedTile).on("load", settled);
-    const timeout = window.setTimeout(() => { if (!loaded) setTileState("unavailable"); }, 8000);
+    const hasLoadedTile = () => Boolean(tiles.getContainer()?.querySelector(".leaflet-tile-loaded"));
+    const startTimeout = () => {
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(() => {
+        if (!hasLoadedTile()) setTileState("unavailable");
+      }, 8000);
+    };
+    const loadedTile = () => {
+      window.clearTimeout(timeout);
+      setTileState("ready");
+    };
+    const settled = () => {
+      // Leaflet decorates the tile after emitting tileload and may still be
+      // removing old tiles from a previous zoom; check on the next frame.
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(() => {
+        setTileState(hasLoadedTile() ? "ready" : "unavailable");
+      }, 300);
+    };
+    tiles.on("loading", startTimeout).on("tileload", loadedTile).on("load", settled);
     setTileState("loading");
+    startTimeout();
     tiles.addTo(instance);
     instance.attributionControl.setPrefix(false);
     setMap(instance);
+    retryRef.current = () => {
+      setTileState("loading");
+      startTimeout();
+      // Retry just the base layer, keeping the selected zoom and markers.
+      tiles.redraw();
+    };
 
     const resize = () => {
       cancelAnimationFrame(raf);
@@ -45,6 +66,7 @@ export function useDeliveryMap({ scrollWheelZoom = false }: { scrollWheelZoom?: 
     resize();
 
     return () => {
+      retryRef.current = null;
       observer?.disconnect();
       window.clearTimeout(timeout);
       cancelAnimationFrame(raf);
@@ -52,7 +74,7 @@ export function useDeliveryMap({ scrollWheelZoom = false }: { scrollWheelZoom?: 
       instance.remove();
       setMap(null);
     };
-  }, [container, retry, scrollWheelZoom]);
+  }, [container, scrollWheelZoom]);
 
-  return { map, containerRef, tileState, retryTiles: () => setRetry((n) => n + 1) };
+  return { map, containerRef, tileState, retryTiles };
 }
