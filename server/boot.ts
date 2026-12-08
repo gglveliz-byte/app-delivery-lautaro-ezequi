@@ -7,7 +7,7 @@ import { appRouter } from "./router";
 import { createContext, createRequestContext } from "./context";
 import { env } from "./lib/env";
 import { subscribe } from "./events";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { commerces, orders } from "@db/schema";
 import { getDb } from "./queries/connection";
 
@@ -202,6 +202,26 @@ app.get("/api/events/products", async (c) => {
       cleanup();
     }
   });
+});
+
+app.get("/api/health", async (c) => {
+  c.header("Cache-Control", "no-store");
+  try {
+    // Check the actual app database and required schema without exposing rows.
+    const result = await getDb().execute<{ ready: boolean }>(sql`
+      SELECT to_regclass('public.commercial_team') IS NOT NULL
+        AND to_regclass('public.commission_entries') IS NOT NULL
+        AND EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='commerces' AND column_name='whatsapp')
+        AND (SELECT count(*) FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='orders'
+            AND column_name IN ('transfer_recipient','delivery_lat','delivery_lng')) = 3
+        AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass('public.orders')
+          AND tgname='orders_record_commissions_on_delivery' AND tgenabled IN ('O','A')) AS ready
+    `);
+    if (result.rows[0]?.ready) return c.json({ ready: true });
+  } catch { /* Do not expose database errors or settings to callers. */ }
+  return c.json({ ready: false }, 503);
 });
 
 app.all("/api/trpc/*", async (c) => {

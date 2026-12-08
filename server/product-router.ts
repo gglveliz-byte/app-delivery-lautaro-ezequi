@@ -2,29 +2,42 @@ import { z } from "zod";
 import { createRouter, publicQuery, merchantQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { products, commerces } from "@db/schema";
-import { eq, like, and } from "drizzle-orm";
+import { eq, like, and, or, getTableColumns } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { emit } from "./events";
+
+const visibleInCatalog = and(eq(commerces.status, "active"), eq(products.isAvailable, "yes"));
 
 export const productRouter = createRouter({
   list: publicQuery.query(async () => {
     const db = getDb();
-    return db.select().from(products).where(eq(products.isAvailable, "yes"));
+    return db.select(getTableColumns(products)).from(products)
+      .innerJoin(commerces, eq(products.commerceId, commerces.id))
+      .where(visibleInCatalog);
   }),
 
   getById: publicQuery
     .input(z.object({ id: z.number() }))
     .query(async ({ input }) => {
       const db = getDb();
-      const result = await db.select().from(products).where(eq(products.id, input.id));
+      const result = await db.select(getTableColumns(products)).from(products)
+        .innerJoin(commerces, eq(products.commerceId, commerces.id))
+        .where(and(eq(products.id, input.id), visibleInCatalog));
       return result[0] || null;
     }),
 
   getByCommerce: publicQuery
     .input(z.object({ commerceId: z.number() }))
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       const db = getDb();
-      return db.select().from(products).where(eq(products.commerceId, input.commerceId));
+      const visibility = ctx.admin?.role === "admin"
+        ? undefined
+        : ctx.merchant
+          ? or(visibleInCatalog, eq(commerces.merchantUserId, ctx.merchant.id))
+          : visibleInCatalog;
+      return db.select(getTableColumns(products)).from(products)
+        .innerJoin(commerces, eq(products.commerceId, commerces.id))
+        .where(and(eq(products.commerceId, input.commerceId), visibility));
     }),
 
   getFeatured: publicQuery.query(async () => {
@@ -45,8 +58,8 @@ export const productRouter = createRouter({
         commerceName: commerces.name,
       })
       .from(products)
-      .leftJoin(commerces, eq(products.commerceId, commerces.id))
-      .where(and(eq(products.isFeatured, "yes"), eq(products.isAvailable, "yes")));
+      .innerJoin(commerces, eq(products.commerceId, commerces.id))
+      .where(and(eq(products.isFeatured, "yes"), visibleInCatalog));
     return rows;
   }),
 
@@ -54,9 +67,9 @@ export const productRouter = createRouter({
     .input(z.object({ query: z.string() }))
     .query(async ({ input }) => {
       const db = getDb();
-      return db.select().from(products).where(
-        and(like(products.name, `%${input.query}%`), eq(products.isAvailable, "yes"))
-      );
+      return db.select(getTableColumns(products)).from(products)
+        .innerJoin(commerces, eq(products.commerceId, commerces.id))
+        .where(and(like(products.name, `%${input.query}%`), visibleInCatalog));
     }),
 
   create: merchantQuery

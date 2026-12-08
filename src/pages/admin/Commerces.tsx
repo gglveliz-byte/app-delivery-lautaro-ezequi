@@ -19,6 +19,7 @@ export default function AdminCommerces() {
   const navigate = useNavigate();
   const [commerceList, setCommerceList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [listFailed, setListFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<any>(null);
@@ -33,7 +34,11 @@ export default function AdminCommerces() {
 
   const load = () => {
     setLoading(true);
-    trpcCall<any[]>("admin.listCommerces").then(setCommerceList).catch(console.error).finally(() => setLoading(false));
+    setListFailed(false);
+    trpcCall<any[]>("admin.listCommerces")
+      .then(setCommerceList)
+      .catch(() => setListFailed(true))
+      .finally(() => setLoading(false));
     trpcCall<any[]>("admin.listCategories").then(setCategories).catch(() => {});
   };
 
@@ -165,6 +170,13 @@ export default function AdminCommerces() {
         <div className="lg:h-full lg:flex lg:flex-col max-w-6xl mx-auto">
           {loading ? (
             <div className="text-center py-12 text-gray-500 text-sm">Cargando...</div>
+          ) : listFailed ? (
+            <div role="alert" className="rounded-xl bg-white p-6 text-center text-sm text-red-700">
+              <p>No se pudieron cargar los comercios.</p>
+              <button type="button" onClick={load} className="mt-3 rounded-xl bg-[#2E7D32] px-4 py-2 font-semibold text-white">
+                Reintentar
+              </button>
+            </div>
           ) : (
             <>
               <div className="flex gap-2 lg:gap-3 mb-3 lg:mb-4 lg:shrink-0">

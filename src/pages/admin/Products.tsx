@@ -20,7 +20,7 @@ export default function AdminProducts() {
   });
   const topProducts = topProductsQuery.data ?? [];
 
-  const [activeTab, setActiveTab] = useState<"ranking" | "all">("ranking");
+  const [activeTab, setActiveTab] = useState<"ranking" | "all">("all");
   const [allProducts, setAllProducts] = useState<any[]>([]);
   const [loadingAll, setLoadingAll] = useState(false);
   const [errorAll, setErrorAll] = useState<string | null>(null);
@@ -89,7 +89,14 @@ export default function AdminProducts() {
           {activeTab === "ranking" && (
             <div className="lg:flex-1 lg:min-h-0 lg:flex lg:flex-col gap-2 lg:gap-3">
               {topProductsQuery.isLoading ? (
-                <div className="text-center py-10 text-gray-500 text-sm">Cargando productos top...</div>
+                <div className="text-center py-10 text-gray-500 text-sm">Cargando ranking de ventas...</div>
+              ) : topProductsQuery.isError ? (
+                <div role="alert" className="rounded-xl bg-white p-6 text-center text-sm text-red-700">
+                  <p>No se pudo cargar el ranking de ventas.</p>
+                  <button type="button" onClick={() => void topProductsQuery.refetch()} className="mt-3 rounded-xl bg-[#2E7D32] px-4 py-2 font-semibold text-white">
+                    Reintentar
+                  </button>
+                </div>
               ) : (
                 <>
                   <div className="grid grid-cols-3 gap-2 lg:gap-4 lg:shrink-0">
@@ -152,7 +159,7 @@ export default function AdminProducts() {
                 {/* Mobile Card View */}
                 <div className="lg:hidden flex flex-col gap-3 pb-4">
                   {topProducts.length === 0 ? (
-                    <div className="p-4 text-center text-gray-500 text-sm">Sin datos</div>
+                    <div className="p-4 text-center text-gray-500 text-sm">Aún no hay ventas para mostrar.</div>
                   ) : (
                     topProducts.map((p, i) => (
                       <div key={p.id} className="bg-white rounded-xl card-shadow p-4 flex flex-col gap-2">
