@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
 import {
   ArrowLeft,
@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import { useOrderEvents } from "@/hooks/useOrderEvents";
+import { useDriverSession } from "@/hooks/useDeliveryData";
+import { useDriverLocation } from "@/hooks/useDriverLocation";
 import L from "leaflet";
 import { useDeliveryMap } from "@/hooks/useDeliveryMap";
 import { escapeMapLabel, mapCoordinates } from "@/lib/mapCoordinates";
@@ -25,6 +27,8 @@ if (typeof document !== "undefined") {
   document.head.appendChild(style);
 }
 
+const activeDriverStatuses = new Set(["ready_for_pickup", "driver_assigned", "picked_up", "on_the_way"]);
+
 const orderSteps = [
   { key: "ready_for_pickup", label: "Retirar del local" },
   { key: "picked_up", label: "Camino al cliente" },
@@ -34,26 +38,16 @@ const orderSteps = [
 export default function DriverOrder() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const [driverId, setDriverId] = useState<number | null>(null);
+  const driverId: number | null = useDriverSession()?.id ?? null;
   const { map, containerRef, tileState, retryTiles } = useDeliveryMap();
   const fitted = useRef<{ map: L.Map; key: string } | null>(null);
 
-  useEffect(() => {
-    const session = localStorage.getItem("driver_user");
-    if (session) {
-      try {
-        const data = JSON.parse(session);
-        if (data?.id) {
-          setDriverId(data.id);
-        }
-      } catch {}
-    }
-  }, []);
-
-  const { data: order, isLoading } = trpc.order.getById.useQuery(
+  const { data: order, isLoading, isError } = trpc.order.getById.useQuery(
     { id: Number(id) },
-    { enabled: !!id }
+    { enabled: !!id, refetchInterval: 5_000 }
   );
+
+  useDriverLocation(driverId, !isError && !!order && order.driverId === driverId && activeDriverStatuses.has(order.status));
 
   const utils = trpc.useUtils();
   useOrderEvents(Number(id), utils);

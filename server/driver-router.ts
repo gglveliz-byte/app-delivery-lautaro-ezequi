@@ -81,21 +81,26 @@ export const driverRouter = createRouter({
     .input(
       z.object({
         id: z.number(),
-        lat: z.string(),
-        lng: z.string(),
+        lat: z.string().trim().min(1).refine((v) => Number.isFinite(Number(v)) && Math.abs(Number(v)) <= 90),
+        lng: z.string().trim().min(1).refine((v) => Number.isFinite(Number(v)) && Math.abs(Number(v)) <= 180),
       })
     )
     .mutation(async ({ input, ctx }) => {
       if (ctx.driver.id !== input.id) {
         throw new Error("No tienes autorización para modificar la ubicación de otro repartidor");
       }
+      if (ctx.driver.status !== "online" && ctx.driver.status !== "busy") {
+        throw new TRPCError({ code: "FORBIDDEN", message: "El repartidor no tiene una sesión de reparto activa." });
+      }
       const db = getDb();
+      const lat = Number(input.lat).toFixed(8);
+      const lng = Number(input.lng).toFixed(8);
       await db
         .update(drivers)
-        .set({ currentLat: input.lat, currentLng: input.lng })
+        .set({ currentLat: lat, currentLng: lng })
         .where(eq(drivers.id, input.id));
 
-      emit(`driver:${input.id}`, { type: "location_update", lat: input.lat, lng: input.lng, ts: Date.now() });
+      emit(`driver:${input.id}`, { type: "location_update", lat, lng, ts: Date.now() });
 
       return { success: true };
     }),

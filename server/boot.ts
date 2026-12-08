@@ -219,6 +219,10 @@ app.all("/api/trpc/*", async (c) => {
   }
 });
 
+if (process.env.YA_SIMULATOR === "1") {
+  app.get("/api/simulator-status", (c) => c.json({ simulator: true }));
+}
+
 app.all("/api/*", (c) => c.json({ error: "Not Found" }, 404));
 
 export default app;
@@ -229,7 +233,7 @@ if (env.isProduction && !process.env.VERCEL) {
   serveStaticFiles(app);
 
   const port = parseInt(process.env.PORT || "3000");
-  serve({ fetch: app.fetch, port }, () => {
+  serve({ fetch: app.fetch, port, hostname: process.env.HOST || undefined }, () => {
     console.log(`Server running on http://localhost:${port}/`);
   });
 }

@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   ShoppingBag, Package, BarChart3,
   TrendingUp, ChevronRight, DollarSign,
@@ -20,7 +20,6 @@ import { useCommerceEvents } from "@/hooks/useOrderEvents";
 
 export default function CommerceDashboard() {
   const navigate = useNavigate();
-  const [commerceName, setCommerceName] = useState("Mi comercio");
   const { commerceId } = useMerchantCommerceId();
   const { data: products = [] } = useProductsByCommerce(commerceId || 0);
   const { data: stats } = useCommerceStats(commerceId || 0);
@@ -34,22 +33,16 @@ export default function CommerceDashboard() {
   const { data: orders = [] } = useCommerceOrders(commerceId || 0);
   const toggleCommerceStatus = useToggleCommerceStatus(commerceId || 0);
   const [togglingStatus, setTogglingStatus] = useState(false);
-
-  useEffect(() => {
-    try {
-      const storedUser = localStorage.getItem("merchant_user");
-      const merchantUser = storedUser ? JSON.parse(storedUser) : null;
-      if (merchantUser?.name) setCommerceName(merchantUser.name);
-    } catch {}
-  }, []);
+  const [storeError, setStoreError] = useState("");
 
   const handleToggleStore = async () => {
-    if (!commerceId) return;
+    if (!commerceId || !commerce || togglingStatus) return;
     setTogglingStatus(true);
+    setStoreError("");
     try {
       await toggleCommerceStatus.mutateAsync();
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setStoreError("No se pudo actualizar el estado de la tienda. Probá de nuevo.");
     } finally {
       setTogglingStatus(false);
     }
@@ -71,7 +64,7 @@ export default function CommerceDashboard() {
               Panel de Control
             </span>
             <h1 className="text-base min-[380px]:text-xl font-extrabold truncate">
-              {commerceName}
+              {commerce?.name || "Mi comercio"}
             </h1>
             <p className="text-[11px] min-[380px]:text-xs text-emerald-100/80 leading-relaxed">
               Administra tu catálogo, pedidos y métricas en tiempo real.
@@ -83,13 +76,13 @@ export default function CommerceDashboard() {
             <div className="flex items-center gap-1.5 px-2.5">
               <span className={`w-2 h-2 rounded-full ${isOpen ? "bg-emerald-400 animate-pulse" : "bg-red-400"}`} />
               <span className="text-xs font-bold">
-                {isOpen ? "Tienda Abierta" : "Tienda Cerrada"}
+                {!commerce ? "Consultando estado…" : isOpen ? "Tienda Abierta" : "Tienda Cerrada"}
               </span>
             </div>
             <button
               type="button"
               onClick={handleToggleStore}
-              disabled={togglingStatus}
+              disabled={togglingStatus || !commerce}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 flex items-center gap-1 ${
                 isOpen
                   ? "bg-red-500 hover:bg-red-600 text-white shadow-xs"
@@ -101,6 +94,8 @@ export default function CommerceDashboard() {
             </button>
           </div>
         </div>
+
+        {storeError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{storeError}</p>}
 
         {/* Metrics Grid */}
         <div className="grid grid-cols-1 min-[340px]:grid-cols-2 lg:grid-cols-4 gap-2.5 min-[380px]:gap-3.5">

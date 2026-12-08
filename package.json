@@ -16,7 +16,9 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:seed": "tsx db/seed.ts",
-    "db:users": "tsx db/create-test-users.ts"
+    "db:users": "tsx db/create-test-users.ts",
+    "simulator": "node scripts/simulator.mjs",
+    "simulator:test": "node e2e/simulator.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
@@ -108,6 +110,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "playwright-core": "1.65.2",
     "postcss": "^8.5.6",
     "prettier": "^3.7.4",
     "tailwindcss": "^3.4.19",

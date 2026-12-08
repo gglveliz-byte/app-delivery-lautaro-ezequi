@@ -3,6 +3,7 @@ import { UsersRound } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import AdminLayout from "@/components/AdminLayout";
 import { Input } from "@/components/ui/input";
 
 export default function AdminCommercialTeam() {
@@ -22,7 +23,7 @@ export default function AdminCommercialTeam() {
       onSuccess: () => form.reset(),
     });
   }
-  return <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
+  return <AdminLayout><div className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-6">
     <header className="flex items-center gap-3">
       <UsersRound aria-hidden className="size-7 text-green-700" />
       <div><h1 className="text-xl font-bold">Equipo comercial</h1>
@@ -69,5 +70,5 @@ export default function AdminCommercialTeam() {
         </ul>
       </CardContent>
     </Card>
-  </div>;
+  </div></AdminLayout>;
 }

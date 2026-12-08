@@ -4,7 +4,8 @@ import { trpc } from "@/providers/trpc";
 import { useDriverSession } from "@/hooks/useDeliveryData";
 import { useDriverEvents } from "@/hooks/useOrderEvents";
 import { useDriverNotification } from "@/hooks/useDriverNotification";
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
+import { useDriverLocation } from "@/hooks/useDriverLocation";
 
 interface DriverOffer {
   id: number;
@@ -75,30 +76,8 @@ export default function DriverHome() {
     },
   });
 
-  const { mutate: updateLocation } = trpc.driver.updateLocation.useMutation();
   const updateStatusMutation = trpc.driver.updateStatus.useMutation();
-
-  const lastUpdateRef = useRef(0);
-  const THROTTLE_MS = 15000;
-
-  useEffect(() => {
-    if (!driverId || !navigator.geolocation || (!isOnline && !isBusy)) return;
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        const now = Date.now();
-        if (now - lastUpdateRef.current < THROTTLE_MS) return;
-        lastUpdateRef.current = now;
-        updateLocation({
-          id: driverId,
-          lat: String(pos.coords.latitude),
-          lng: String(pos.coords.longitude),
-        });
-      },
-      () => {},
-      { enableHighAccuracy: true, maximumAge: 30000, timeout: 10000 }
-    );
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [driverId, isOnline, isBusy, updateLocation]);
+  useDriverLocation(driverId, (isOnline && !profileError) || (hasActiveOrder && !activeError));
 
   const todayEarnings = earnings?.reduce((acc, e) => {
     const today = new Date().toISOString().split("T")[0];
