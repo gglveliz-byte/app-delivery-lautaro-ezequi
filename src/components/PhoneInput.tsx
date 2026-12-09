@@ -39,11 +39,12 @@ type PhoneInputProps = {
   value: string;
   onChange: (value: string) => void;
   error?: string;
+  defaultCountry?: string;
 };
 
-export default function PhoneInput({ value, onChange, error }: PhoneInputProps) {
+export default function PhoneInput({ value, onChange, error, defaultCountry }: PhoneInputProps) {
   const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState(countries[0]);
+  const [selected, setSelected] = useState(() => countries.find(country => country.code === defaultCountry) ?? countries[0]);
   const [localNumber, setLocalNumber] = useState("");
   const dropdownRef = useRef<HTMLDivElement>(null);
 

@@ -44,7 +44,9 @@ export async function runAndroidBack({ browser, baseURL, accounts }) {
 
     await goto("/customer-login");
     await page.locator('input[type="tel"]').fill(accounts.customerPhone);
-    await page.getByRole("button", { name: "Entrar", exact: true }).click();
+    await page.getByRole("button", { name: "Enviar código", exact: true }).click();
+    await page.getByLabel("Código de WhatsApp").fill("123456");
+    await page.getByRole("button", { name: "Verificar y entrar", exact: true }).click();
     await page.waitForURL("**/home");
     await goto("/search");
     await page.getByPlaceholder("Buscar productos o comercios...").fill("Almacén Simulado");

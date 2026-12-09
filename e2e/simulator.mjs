@@ -79,7 +79,7 @@ const accounts = {
   merchantEmail: "comercio@ya-llega.example.test",
   commercialEmail: "ventas@ya-llega.example.test",
   driverPhone: "0005550101",
-  customerPhone: "0005550102",
+  customerPhone: "900050102",
   password: "Simulador-YaLlega-2026!",
 };
 const checks = [];

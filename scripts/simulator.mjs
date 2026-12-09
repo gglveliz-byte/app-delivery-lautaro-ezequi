@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -41,6 +42,7 @@ const emptyEnv = join(disposable, "simulator.env");
 writeFileSync(emptyEnv, "");
 let containerStarted = false;
 let app;
+let otpStub;
 let cleaned = false;
 
 function docker(args) {
@@ -55,6 +57,7 @@ function cleanup(code) {
   if (cleaned) return;
   cleaned = true;
   if (app && app.exitCode === null) app.kill("SIGTERM");
+  otpStub?.close();
   if (containerStarted) {
     try { docker(["rm", "-f", container]); }
     catch { console.error(`No pude detener el contenedor de prueba ${container}. Puedes quitarlo con docker rm -f ${container}.`); }
@@ -104,6 +107,41 @@ function runNode(args, env, failureMessage = "No se pudieron preparar los datos 
   });
 }
 
+async function startOtpStub(key) {
+  const pending = new Map();
+  otpStub = createServer(async (req, res) => {
+    const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+    if (req.method !== "POST" || req.headers["x-api-key"] !== key) return reply(401, { success: false });
+    try {
+      const body = JSON.parse(await new Promise((resolve, reject) => {
+        let data = "";
+        req.on("data", chunk => { data += chunk; if (data.length > 4096) req.destroy(); });
+        req.on("end", () => resolve(data));
+        req.on("error", reject);
+      }));
+      if (req.url === "/api/v1/otp/send" && /^56[0-9]{9}$/.test(body.to) &&
+          body.length === 6 && body.expiry === 5 && !("from" in body) &&
+          !("number_id" in body) && !("phone_number_id" in body)) {
+        pending.set(body.to, "123456"); // Fictitious code, loopback-only stub; never sends WhatsApp.
+        return reply(200, { success: true, data: { id: randomUUID(), expires_in_minutes: 5 } });
+      }
+      if (req.url === "/api/v1/otp/verify") {
+        const verified = pending.has(body.to) && pending.get(body.to) === body.code;
+        if (verified) pending.delete(body.to);
+        return reply(200, { success: true, verified });
+      }
+      return reply(400, { success: false });
+    } catch {
+      return reply(400, { success: false });
+    }
+  });
+  await new Promise((resolve, reject) => {
+    otpStub.once("error", reject);
+    otpStub.listen(0, host, resolve);
+  });
+  return `http://${host}:${otpStub.address().port}`;
+}
+
 try {
   const built = opts.has("--built");
   const builtEntry = join(root, "dist", "boot.js");
@@ -125,7 +163,9 @@ try {
   const osKeys = ["PATH", "Path", "HOME", "USERPROFILE", "SystemRoot", "SYSTEMROOT", "WINDIR",
     "TEMP", "TMP", "TMPDIR", "PATHEXT", "ComSpec", "LANG", "LC_ALL"];
   const env = Object.fromEntries(osKeys.filter((key) => process.env[key]).map((key) => [key, process.env[key]]));
+  const otpStubKey = randomBytes(20).toString("hex");
   Object.assign(env, {
+    NEUROAPI_KEY: otpStubKey, YA_SIM_OTP_URL: await startOtpStub(otpStubKey),
     DATABASE_URL: url, NODE_ENV: built ? "production" : "development", DOTENV_CONFIG_PATH: emptyEnv,
     YA_SIMULATOR: "1", HOST: host, PORT: String(port),
     APP_ID: "ya-llega-simulator", APP_SECRET: randomBytes(48).toString("hex"),
@@ -133,6 +173,7 @@ try {
   });
   await runNode(["--import", "tsx", join(root, "db", "simulator-seed.ts")], env);
   if (cleaned) throw new Error("Simulador detenido.");
+  console.log("OTP solo local: 123456 (no se envían mensajes reales).");
   console.log(`\nSimulador Ya Llega: http://${host}:${port}\nPresiona Ctrl+C para terminar.\n`);
   const appArgs = built ? [builtEntry] : [join(root, "node_modules", "vite", "bin", "vite.js"),
     "--host", host, "--port", String(port), "--strictPort"];
@@ -153,6 +194,8 @@ try {
     const browserEnv = { ...env, YA_SIM_URL: base };
     delete browserEnv.DATABASE_URL;
     delete browserEnv.APP_SECRET;
+    delete browserEnv.NEUROAPI_KEY;
+    delete browserEnv.YA_SIM_OTP_URL;
     for (const key of ["YA_SIM_CHROMIUM", "YA_SIM_PLAYWRIGHT", "YA_SIM_EVIDENCE", "PLAYWRIGHT_BROWSERS_PATH", "YA_SIM_REAL_TILES"]) {
       if (process.env[key]) browserEnv[key] = process.env[key];
     }
