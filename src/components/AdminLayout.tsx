@@ -1,3 +1,4 @@
+import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { useState, type ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router";
 import {
@@ -23,6 +24,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  useAndroidBackDismiss(moreOpen, () => setMoreOpen(false));
   const onMorePage = mobileMore.some((item) => item.path === location.pathname);
 
   const handleLogout = async () => {

@@ -1,3 +1,4 @@
+import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { BriefcaseBusiness, ChevronDown, LogOut, MapPin, Plus, Search } from "lucide-react";
@@ -235,6 +236,10 @@ function Workspace({ name }: { name: string }) {
   const [creating, setCreating] = useState(false);
   const [opened, setOpened] = useState<number>();
   const [created, setCreated] = useState(false);
+  useAndroidBackDismiss(creating || opened !== undefined, () => {
+    if (creating) setCreating(false);
+    else { setOpened(undefined); setCreated(false); }
+  });
   const utils = trpc.useUtils();
   const shops = trpc.commercial.shops.useQuery({ search, page }, { enabled: !creating && !opened });
   useRecheckOnExpired(shops.error);

@@ -7,10 +7,12 @@ import { TRPCProvider } from "@/providers/trpc"
 import { CartProvider } from "@/hooks/useCart"
 import { CustomerSessionProvider } from "@/hooks/useCustomerSession"
 import App from './App.tsx'
+import { AndroidBack } from '@/hooks/useAndroidBack'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
+      <AndroidBack />
       <TRPCProvider>
         <CartProvider>
           <CustomerSessionProvider>

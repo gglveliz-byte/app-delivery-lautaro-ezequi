@@ -1,3 +1,4 @@
+import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -31,6 +32,12 @@ export default function AdminCommerces() {
   const [confirmingDelete, setConfirmingDelete] = useState<any>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  useAndroidBackDismiss(Boolean(confirmingDelete || showNewMerchant || showForm), () => {
+    if (deleting || saving) return;
+    if (confirmingDelete) { setConfirmingDelete(null); setDeleteError(null); }
+    else if (showNewMerchant) setShowNewMerchant(false);
+    else setShowForm(false);
+  });
 
   const load = () => {
     setLoading(true);

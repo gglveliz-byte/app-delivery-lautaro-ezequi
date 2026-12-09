@@ -1,3 +1,4 @@
+import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { useState } from "react";
 import { X, Camera, Image as ImageIcon, Sparkles, PackageCheck, LoaderCircle } from "lucide-react";
 
@@ -57,6 +58,7 @@ export default function ProductModal({
   });
   const [activeImageTab, setActiveImageTab] = useState<"file" | "url">("file");
 
+  useAndroidBackDismiss(isOpen, () => { if (!saving) onClose(); });
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {

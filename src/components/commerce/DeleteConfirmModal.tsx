@@ -1,3 +1,4 @@
+import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { AlertTriangle, Trash2 } from "lucide-react";
 
 interface DeleteConfirmModalProps {
@@ -17,6 +18,7 @@ export default function DeleteConfirmModal({
   deleting = false,
   error = null,
 }: DeleteConfirmModalProps) {
+  useAndroidBackDismiss(isOpen, () => { if (!deleting) onClose(); });
   if (!isOpen) return null;
 
   return (

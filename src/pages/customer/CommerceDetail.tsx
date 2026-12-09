@@ -1,3 +1,4 @@
+import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { useParams, useNavigate } from "react-router";
 import { ArrowLeft, Star, Clock, Phone, MapPin, Plus, ShoppingCart } from "lucide-react";
 import { useCommerce, useProductsByCommerce } from "@/hooks/useDeliveryData";
@@ -50,6 +51,8 @@ export default function CommerceDetail() {
     tab: "kg",
     inputValue: "",
   });
+
+  useAndroidBackDismiss(purchaseModal.show, () => setPurchaseModal((previous) => ({ ...previous, show: false })));
 
   // Escuchar cambios de productos y órdenes en tiempo real
   const commerceUtils = trpc.useUtils();

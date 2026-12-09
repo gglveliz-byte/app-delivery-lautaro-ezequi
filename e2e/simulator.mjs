@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { runAndroidBack } from "./simulator-android-back.mjs";
 import { runCommercial } from "./simulator-commercial.mjs";
 import { runMerchantBasemap, runOrders } from "./simulator-orders.mjs";
 import { runCommissions } from "./simulator-commissions.mjs";
@@ -94,6 +95,7 @@ try {
     await runMerchantBasemap(base);
     checks.push("Mapa del comercio: teselas reales y reintento sin perder el marcador.");
   }
+  checks.push(...await runAndroidBack(base));
   const commercial = await runCommercial(base);
   checks.push(...(commercial.checks || []));
   const orders = await runOrders({ ...base, commercial });

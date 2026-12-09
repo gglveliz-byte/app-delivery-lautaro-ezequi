@@ -1,3 +1,4 @@
+import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -19,6 +20,7 @@ export default function AdminDrivers() {
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState({ name: "", phone: "", password: "", vehicle: "", licensePlate: "", commissionRate: "75" });
   const [saving, setSaving] = useState(false);
+  useAndroidBackDismiss(showForm, () => { if (!saving) setShowForm(false); });
 
   const filtered = driverList.filter((d) =>
     d.name?.toLowerCase().includes(search.toLowerCase())

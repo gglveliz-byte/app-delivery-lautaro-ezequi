@@ -1,3 +1,4 @@
+import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -52,6 +53,7 @@ export default function AdminOrders() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  useAndroidBackDismiss(selectedOrderId !== null, () => setSelectedOrderId(null));
   
   const { data: orders, loading } = useAdminOrders();
   const { data: orderDetails, isLoading: detailsLoading, isError: detailsError } = trpc.admin.orderDetail.useQuery(

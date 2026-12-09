@@ -1,3 +1,4 @@
+import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { useState, useRef } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -36,6 +37,7 @@ export default function Cart() {
   const [locationError, setLocationError] = useState("");
   const [orderError, setOrderError] = useState("");
   const submitting = useRef(false);
+  useAndroidBackDismiss(showAddressModal, () => { if (!submitting.current) setShowAddressModal(false); });
 
   const settings = usePublicSettings();
   const { data: commerces, loading: loadingCommerces } = useCommerces();

@@ -1,9 +1,13 @@
 apply plugin: 'com.android.application'
 
+// The optional QA package installs beside the Play Store version.
+def qaBuild = providers.gradleProperty('yallegaQa').map { it == 'true' }.orElse(false).get()
+
 android {
     namespace = "com.yallega.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
+        manifestPlaceholders = [yaLlegaLabel: "@string/app_name"]
         applicationId "com.yallega.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
@@ -17,6 +21,14 @@ android {
         }
     }
     buildTypes {
+        debug {
+            if (qaBuild) {
+                applicationIdSuffix ".qa"
+                versionNameSuffix "-qa"
+                manifestPlaceholders = [yaLlegaLabel: "@string/ya_llega_label"]
+                resValue "string", "ya_llega_label", "Ya Llega (Prueba)"
+            }
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
@@ -46,7 +58,7 @@ apply from: 'capacitor.build.gradle'
 
 try {
     def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
+    if (!qaBuild && servicesJSON.text) {
         apply plugin: 'com.google.gms.google-services'
     }
 } catch(Exception e) {
