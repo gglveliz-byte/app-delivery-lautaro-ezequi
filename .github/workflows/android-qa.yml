@@ -2,7 +2,7 @@ name: Android QA APK
 on:
   push:
     branches: ['fix/android-back', 'master']
-    paths: ['android/**', 'src/**', 'package*.json', 'capacitor.config.json', '.github/workflows/android-qa.yml']
+    paths: ['android/**', 'package*.json', 'capacitor.config.json', '.github/workflows/android-qa.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,9 +27,23 @@ jobs:
           npm run test
           npm run build
           npx cap sync android
+      - name: Install pinned Android SDK tools if needed
+        run: |
+          export ANDROID_HOME="$RUNNER_TEMP/yallega-android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          archive="$RUNNER_TEMP/android-commandline-tools.zip"
+          curl --fail --silent --show-error --location --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip --output "$archive"
+          echo "7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee  $archive" | sha256sum --check
+          unzip -q "$archive" -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          manager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$manager" --sdk_root="$ANDROID_HOME" --licenses < <(yes) >/dev/null
+          "$manager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;35.0.0'
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
       - name: Build installable QA package
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
           cd android
           bash gradlew --no-daemon --console=plain :app:assembleDebug -PyallegaQa=true
       - name: Verify and package APK
