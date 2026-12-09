@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { Capacitor } from '@capacitor/core';
+import { App as NativeApp } from '@capacitor/app';
 import { trpcMutate } from '@/hooks/useDeliveryData';
 import { toast } from 'sonner';
 
@@ -18,6 +19,11 @@ export function usePushNotifications(
 
     const initPush = async () => {
       try {
+        // La APK que se instala junto a producción no tiene proyecto Firebase.
+        if (Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('App')) {
+          const info = await NativeApp.getInfo().catch(() => null);
+          if (!isMounted || info?.id === 'com.yallega.app.qa') return;
+        }
         // En Android, crear el canal de notificación para asegurar sonido y visualización
         if (Capacitor.getPlatform() === 'android') {
           await PushNotifications.createChannel({
