@@ -312,6 +312,7 @@ export const accountDeletionRequests = pgTable("account_deletion_requests", {
 export const customerOtpChallenges = pgTable("customer_otp_challenges", {
   id: varchar("id", { length: 36 }).primaryKey(),
   phoneDigest: varchar("phone_digest", { length: 64 }).notNull(),
+  providerOtpId: varchar("provider_otp_id", { length: 36 }),
   purpose: varchar("purpose", { length: 8 }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),

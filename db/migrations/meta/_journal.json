@@ -92,6 +92,13 @@
       "when": 1796857986124,
       "tag": "0012_customer_otp_challenges",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796858503148,
+      "tag": "0013_customer_otp_provider_id",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,7 @@ import { customerOtpChallenges as challenges } from "@db/schema";
 import { getDb } from "./queries/connection";
 import { env } from "./lib/env";
 import { ensureNeuroOtpConfigured, sendNeuroOtp, verifyNeuroOtp } from "./lib/neuro-otp";
+import { getOtpSenderId } from "./neuro-connector-settings";
 
 export const otpPurpose = z.enum(["login", "register"]);
 type Purpose = z.infer<typeof otpPurpose>;
@@ -23,7 +24,7 @@ type Proof = z.infer<typeof otpProof>;
 const digest = (phone: string) => createHmac("sha256", env.appSecret).update("customer-otp:" + phone).digest("hex");
 const sim = () => process.env.YA_SIMULATOR === "1" && env.appId === "ya-llega-simulator";
 const COOLDOWN_SECONDS = 60;
-const MAX_ATTEMPTS = 5;
+const MAX_ATTEMPTS = 3;
 
 function rejectLimit(): never {
   throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Por seguridad limitamos los envíos. Espera un momento antes de volver a pedir un código." });
@@ -71,8 +72,8 @@ export async function requestCustomerOtp(phone: string, purpose: Purpose) {
     await tx.update(challenges).set({ used: true }).where(and(eq(challenges.phoneDigest, key), eq(challenges.used, false)));
     await tx.insert(challenges).values({ id, phoneDigest: key, purpose, expiresAt: new Date(Date.now() + 300_000) });
   });
-  await sendNeuroOtp(phone);
-  const [ready] = await db.update(challenges).set({ ready: true })
+  const providerOtpId = await sendNeuroOtp(phone, await getOtpSenderId());
+  const [ready] = await db.update(challenges).set({ ready: true, providerOtpId })
     .where(and(eq(challenges.id, id), eq(challenges.used, false))).returning({ id: challenges.id });
   if (!ready) throw new TRPCError({ code: "CONFLICT", message: "Pide un código nuevo." });
   return { challengeId: id, retryAfterSeconds: cooldown };
@@ -83,13 +84,13 @@ export async function checkCustomerOtp({ phone, challengeId, code }: Proof, purp
   const db = getDb();
   const valid = await db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(623741088, hashtext(${key}))`);
-    const [challenge] = await tx.select({ id: challenges.id, attempts: challenges.attempts })
+    const [challenge] = await tx.select({ id: challenges.id, attempts: challenges.attempts, providerOtpId: challenges.providerOtpId })
       .from(challenges).where(and(eq(challenges.id, challengeId), eq(challenges.phoneDigest, key),
         eq(challenges.purpose, purpose), eq(challenges.ready, true), eq(challenges.used, false),
         gt(challenges.expiresAt, sql`now()`), lt(challenges.attempts, MAX_ATTEMPTS)));
     if (!challenge) return false;
     // Commit the attempt even if the upstream service is temporarily unavailable.
-    const verdict = await verifyNeuroOtp(phone, code).then(value => ({ value, error: null })).catch((error: unknown) => ({ value: false, error }));
+    const verdict = await verifyNeuroOtp(phone, code, challenge.providerOtpId).then(value => ({ value, error: null })).catch((error: unknown) => ({ value: false, error }));
     await tx.update(challenges).set({ attempts: challenge.attempts + 1, used: verdict.value }).where(eq(challenges.id, challengeId));
     if (verdict.error) return { upstreamError: verdict.error };
     return verdict.value;

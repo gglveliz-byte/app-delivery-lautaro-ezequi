@@ -24,7 +24,7 @@ const base = {
   app_settings: ["key"],
 };
 const additions = {
-  customer_otp_challenges: ["id", "phone_digest", "purpose", "created_at", "expires_at", "ready", "attempts", "used"],
+  customer_otp_challenges: ["id", "phone_digest", "provider_otp_id", "purpose", "created_at", "expires_at", "ready", "attempts", "used"],
   account_deletion_requests: ["id", "reference", "account_role", "account_contact", "created_at", "verified_at", "verified_by", "closed_at", "closed_by", "outcome"],
   commerces: ["whatsapp"],
   orders: ["transfer_recipient", "delivery_lat", "delivery_lng"],
@@ -80,14 +80,14 @@ try {
       ? (await client.query("SELECT MAX(created_at) AS latest FROM drizzle.__drizzle_migrations")).rows[0].latest
       : null;
 
-    for (const entry of journal.entries.filter(entry => entry.idx >= 7 && entry.idx <= 12)) {
+    for (const entry of journal.entries.filter(entry => entry.idx >= 7 && entry.idx <= 13)) {
       phase = entry.tag;
       const original = await readFile(new URL(entry.tag + ".sql", migrations), "utf8");
       for (let statement of original.split("--> statement-breakpoint")) {
         if (!statement.trim()) continue;
         // A deploy that previously used db:push may have columns/tables but no trigger.
         statement = statement.replace(/\bCREATE TABLE "(commercial_team|commission_entries|account_deletion_requests|customer_otp_challenges)"/, 'CREATE TABLE IF NOT EXISTS "$1"')
-          .replace(/\bADD COLUMN "(whatsapp|delivery_lat|delivery_lng)"/, 'ADD COLUMN IF NOT EXISTS "$1"')
+          .replace(/\bADD COLUMN "(whatsapp|delivery_lat|delivery_lng|provider_otp_id)"/, 'ADD COLUMN IF NOT EXISTS "$1"')
           .replace(/\bCREATE INDEX "(commission_entries_[a-z_]+|account_deletion_contact_idx|customer_otp_[a-z_]+)"/, 'CREATE INDEX IF NOT EXISTS "$1"');
         if (statement.includes("CREATE FUNCTION")) {
           const fn = statement.includes('CREATE FUNCTION "record_order_commissions"')

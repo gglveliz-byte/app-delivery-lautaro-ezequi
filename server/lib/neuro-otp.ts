@@ -1,10 +1,13 @@
 import { TRPCError } from "@trpc/server";
+import { z } from "zod";
 
 const origin = "https://api.neurochat.com.ec";
+const failure = () => new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "No pudimos conectar con la verificación de NeuroAPI. Inténtalo de nuevo." });
+export const neuroOtpConfigured = () => !!process.env.NEUROAPI_KEY?.trim();
 
 function settings() {
   const key = process.env.NEUROAPI_KEY?.trim();
-  if (!key) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "La verificación por WhatsApp no está disponible por ahora." });
+  if (!key) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "Falta configurar la clave OTP de NeuroAPI." });
   let base = origin;
   const simUrl = process.env.YA_SIM_OTP_URL;
   if (process.env.YA_SIMULATOR === "1" && process.env.APP_ID === "ya-llega-simulator" && simUrl) {
@@ -16,41 +19,106 @@ function settings() {
   return { base, key };
 }
 
-export function ensureNeuroOtpConfigured() {
-  settings();
-}
+export function ensureNeuroOtpConfigured() { settings(); }
 
-async function callNeuroOtp(path: "send" | "verify", data: object) {
+const responseObject = z.record(z.string(), z.unknown());
+const uuid = z.string().uuid();
+const phoneId = z.string().regex(/^\d{4,30}$/);
+
+async function request(path: string, body?: object) {
   const { base, key } = settings();
   try {
-    const response = await fetch(base + "/api/v1/otp/" + path, {
-      method: "POST",
+    const response = await fetch(base + path, {
+      method: body ? "POST" : "GET",
       headers: { "x-api-key": key, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(data),
+      body: body ? JSON.stringify(body) : undefined,
       redirect: "error",
       signal: AbortSignal.timeout(7000),
     });
-    if ([400, 404, 410, 422].includes(response.status) && path === "verify") return null;
-    if (!response.ok) throw new Error("Upstream OTP service unavailable");
-    const value: unknown = await response.json();
-    if (!value || typeof value !== "object") throw new Error("Invalid OTP service response");
-    return value as Record<string, unknown>;
-  } catch {
-    // No phone, key, code or raw vendor payload in errors or logs.
-    throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "No pudimos conectar con la verificación por WhatsApp. Inténtalo de nuevo." });
-  }
+    const data = responseObject.safeParse(await response.json());
+    return { status: response.status, ok: response.ok, result: data.success ? data.data : null };
+  } catch { throw failure(); } // no code, credential or upstream payload logged
 }
 
-export async function sendNeuroOtp(phone: string) {
-  // Omit sender fields: NeuroAPI resolves its configured default/system line.
-  const result = await callNeuroOtp("send", { to: phone.slice(1), length: 6, expiry: 5 });
-  if (result?.success !== true || !result.data || typeof result.data !== "object" ||
-      typeof (result.data as Record<string, unknown>).id !== "string") {
-    throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: "No pudimos enviar el código por WhatsApp. Inténtalo de nuevo." });
-  }
+const number = z.object({
+  phone_number_id: phoneId,
+  phone_number: z.string().max(30),
+  service_type: z.literal("otp"),
+  token_status: z.string(),
+  templates_approved: z.boolean(),
+  is_own_number: z.boolean(),
+  is_shared: z.boolean(),
+  is_system_default: z.boolean().optional(),
+});
+export type NeuroOtpNumber = z.infer<typeof number>;
+export function isOwnOtpNumber(n: NeuroOtpNumber) { return n.is_own_number && !n.is_shared && !n.is_system_default; }
+export function isReadyOtpNumber(n: NeuroOtpNumber) { return n.token_status === "active" && n.templates_approved; }
+
+export async function listNeuroOtpNumbers() {
+  const { ok, result } = await request("/api/v1/otp/numbers");
+  if (!ok || result?.success !== true || !Array.isArray(result.data)) throw failure();
+  const rows = result.data.flatMap(n => { const r = number.safeParse(n); return r.success ? [r.data] : []; });
+  // Do not interpret a completely unknown response format as an empty account.
+  if (result.data.length && !rows.length) throw failure();
+  return rows;
 }
 
-export async function verifyNeuroOtp(phone: string, code: string) {
-  const result = await callNeuroOtp("verify", { to: phone.slice(1), code });
-  return result?.success === true && result?.verified === true;
+function knownSenderFailure(status: number, result: Record<string, unknown> | null) {
+  if (!result || ![400, 404].includes(status)) return false;
+  const error = responseObject.safeParse(result.error);
+  const code = typeof result.code === "string" ? result.code : result.error_code ?? (error.success ? error.data.code : result.error);
+  return code === "NO_PHONE_NUMBER" || code === "TEMPLATES_NOT_APPROVED" || code === "SENDER_NOT_FOUND";
+}
+
+async function sendOnce(phone: string, from: string) {
+  const { ok, status, result } = await request("/api/v1/otp/send", { to: phone.slice(1), from, length: 6, expiry: 5 });
+  if (knownSenderFailure(status, result)) return { unavailable: true as const };
+  const data = responseObject.safeParse(result?.data);
+  if (!ok || result?.success !== true || !data.success) throw failure();
+  const modern = uuid.safeParse(data.data.otp_id);
+  if (modern.success && (data.data.status === "sent" || data.data.status === undefined)) {
+    return { unavailable: false as const, providerOtpId: modern.data };
+  }
+  const legacy = uuid.safeParse(data.data.id);
+  if (legacy.success && typeof data.data.expires_in_minutes === "number") {
+    return { unavailable: false as const, providerOtpId: null };
+  }
+  throw failure();
+}
+
+export async function sendNeuroOtp(phone: string, ownId: string | null) {
+  let candidate = ownId;
+  if (ownId) {
+    const numbers = await listNeuroOtpNumbers().catch(() => null);
+    if (numbers && !numbers.some(n => n.phone_number_id === ownId && isOwnOtpNumber(n) && isReadyOtpNumber(n))) candidate = null;
+  }
+  const first = await sendOnce(phone, candidate ?? "system");
+  if (!first.unavailable) return first.providerOtpId;
+  // Never retry another sender after timeout, rate limit, quota failure or ambiguous delivery.
+  if (candidate) {
+    const shared = await sendOnce(phone, "system");
+    if (!shared.unavailable) return shared.providerOtpId;
+  }
+  throw failure();
+}
+
+export async function verifyNeuroOtp(phone: string, code: string, providerOtpId: string | null) {
+  const useId = providerOtpId !== null;
+  const { result, ok, status } = await request("/api/v1/otp/verify", useId ? { otp_id: providerOtpId, code } : { to: phone.slice(1), code });
+  if ([400, 404, 410, 422].includes(status)) return false;
+  if (!ok) throw failure();
+  if (result?.success !== true) return false;
+  if (!useId) return result.verified === true;
+  const data = responseObject.safeParse(result.data);
+  return data.success && data.data.valid === true;
+}
+
+export async function createNeuroOtpSession(returnUrl: string) {
+  const { ok, result } = await request("/api/v1/neuroapi/connect/sessions", { service_type: "otp", return_url: returnUrl });
+  const data = z.object({ session_id: uuid, url: z.string().url(), expires_at: z.string().datetime({ offset: true }) }).safeParse(result?.data);
+  if (!ok || result?.success !== true || !data.success) throw failure();
+  const url = new URL(data.data.url);
+  if (url.protocol !== "https:" || !["neurochat.com.ec", "www.neurochat.com.ec"].includes(url.host) ||
+      !/^\/connect\/session\/?$/.test(url.pathname) || url.username || url.password) throw failure();
+  return data.data;
 }

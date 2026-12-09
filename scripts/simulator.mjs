@@ -109,9 +109,16 @@ function runNode(args, env, failureMessage = "No se pudieron preparar los datos 
 
 async function startOtpStub(key) {
   const pending = new Map();
+  let linked = false;
+  const shared = { phone_number_id: "888777666555444", phone_number: "+56 9 0000 0100", service_type: "otp", token_status: "active", templates_approved: true, is_own_number: false, is_shared: true, is_system_default: true };
+  const own = { phone_number_id: "123456789012345", phone_number: "+56 9 0000 0199", service_type: "otp", token_status: "active", templates_approved: true, is_own_number: true, is_shared: false };
   otpStub = createServer(async (req, res) => {
     const reply = (status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
-    if (req.method !== "POST" || req.headers["x-api-key"] !== key) return reply(401, { success: false });
+    if (req.headers["x-api-key"] !== key) return reply(401, { success: false });
+    if (req.method === "GET" && req.url === "/api/v1/otp/numbers") {
+      return reply(200, { success: true, data: linked ? [own, shared] : [shared] });
+    }
+    if (req.method !== "POST") return reply(405, { success: false });
     try {
       const body = JSON.parse(await new Promise((resolve, reject) => {
         let data = "";
@@ -119,16 +126,32 @@ async function startOtpStub(key) {
         req.on("end", () => resolve(data));
         req.on("error", reject);
       }));
-      if (req.url === "/api/v1/otp/send" && /^56[0-9]{9}$/.test(body.to) &&
-          body.length === 6 && body.expiry === 5 && !("from" in body) &&
-          !("number_id" in body) && !("phone_number_id" in body)) {
-        pending.set(body.to, "123456"); // Fictitious code, loopback-only stub; never sends WhatsApp.
-        return reply(200, { success: true, data: { id: randomUUID(), expires_in_minutes: 5 } });
+      if (req.url === "/api/v1/neuroapi/connect/sessions" && body.service_type === "otp") {
+        const sessionId = randomUUID();
+        const url = new URL("https://neurochat.com.ec/connect/session");
+        url.searchParams.set("id", sessionId);
+        url.searchParams.set("sim_return", body.return_url);
+        linked = true;
+        return reply(200, { success: true, data: {
+          session_id: sessionId, url: url.href, expires_at: new Date(Date.now() + 900000).toISOString(),
+        } });
       }
-      if (req.url === "/api/v1/otp/verify") {
-        const verified = pending.has(body.to) && pending.get(body.to) === body.code;
-        if (verified) pending.delete(body.to);
-        return reply(200, { success: true, verified });
+      if (req.url === "/api/v1/otp/send" && /^56[0-9]{9}$/.test(body.to) &&
+          body.length === 6 && body.expiry === 5 &&
+          (body.from === "system" || (linked && body.from === own.phone_number_id))) {
+        // Simulate a provider-declared sender rejection, never a timeout.
+        if (body.from === own.phone_number_id && body.to.endsWith("00088")) {
+          return reply(400, { success: false, code: "TEMPLATES_NOT_APPROVED" });
+        }
+        const otpId = randomUUID();
+        const code = body.from === "system" ? "123456" : "654321";
+        pending.set(otpId, code);
+        return reply(201, { success: true, data: { otp_id: otpId, status: "sent" } });
+      }
+      if (req.url === "/api/v1/otp/verify" && typeof body.otp_id === "string" && !("to" in body)) {
+        const valid = pending.has(body.otp_id) && pending.get(body.otp_id) === body.code;
+        if (valid) pending.delete(body.otp_id);
+        return reply(200, { success: true, data: { valid, status: valid ? "verified" : "pending" } });
       }
       return reply(400, { success: false });
     } catch {

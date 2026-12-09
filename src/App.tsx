@@ -38,6 +38,7 @@ const AdminDashboard = lazy(() => import('./pages/admin/Dashboard'))
 const AdminCommerces = lazy(() => import('./pages/admin/Commerces'))
 const AdminDrivers = lazy(() => import('./pages/admin/Drivers'))
 const AdminOrders = lazy(() => import('./pages/admin/Orders'))
+const AdminWhatsAppOtp = lazy(() => import('./pages/admin/WhatsAppOtp'))
 const AdminAccountDeletion = lazy(() => import('./pages/admin/AccountDeletion'))
 const AdminCommissions = lazy(() => import('./pages/admin/Commissions'))
 const AdminCommercialTeam = lazy(() => import('./pages/admin/AdminCommercialTeam'))
@@ -122,6 +123,7 @@ function AnimatedRoutes() {
         <Route path="/admin/commerces" element={<SessionGuard role="admin"><AdminCommerces /></SessionGuard>} />
         <Route path="/admin/drivers" element={<SessionGuard role="admin"><AdminDrivers /></SessionGuard>} />
         <Route path="/admin/orders" element={<SessionGuard role="admin"><AdminOrders /></SessionGuard>} />
+        <Route path="/admin/whatsapp-otp" element={<SessionGuard role="admin"><AdminWhatsAppOtp /></SessionGuard>} />
         <Route path="/admin/solicitudes-baja" element={<SessionGuard role="admin"><AdminAccountDeletion /></SessionGuard>} />
         <Route path="/admin/commissions" element={<SessionGuard role="admin"><AdminCommissions /></SessionGuard>} />
         <Route path="/admin/equipo-comercial" element={<SessionGuard role="admin"><AdminCommercialTeam /></SessionGuard>} />
