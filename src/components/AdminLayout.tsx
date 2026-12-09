@@ -2,7 +2,7 @@ import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { useState, type ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router";
 import {
-  LayoutDashboard, ShoppingBag, Store, Truck, Package, Settings, LogOut, Ellipsis, Percent, UsersRound,
+  LayoutDashboard, ShoppingBag, Store, Truck, Package, Settings, LogOut, Ellipsis, Percent, UsersRound, ShieldCheck,
 } from "lucide-react";
 import { trpcMutate } from "@/hooks/useDeliveryData";
 
@@ -14,6 +14,7 @@ const navItems = [
   { icon: Percent, label: "Comisiones", path: "/admin/commissions" },
   { icon: UsersRound, label: "Equipo comercial", path: "/admin/equipo-comercial" },
   { icon: Package, label: "Productos", path: "/admin/products" },
+  { icon: ShieldCheck, label: "Solicitudes de baja", path: "/admin/solicitudes-baja" },
   { icon: Settings, label: "Config", path: "/admin/settings" },
 ];
 

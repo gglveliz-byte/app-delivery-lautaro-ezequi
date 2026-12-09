@@ -1,3 +1,4 @@
+import { accountDeletionRouter } from "./account-deletion-router";
 import { loginRouter } from "./login-router";
 import { customerRouter } from "./customer-router";
 import { commerceRouter } from "./commerce-router";
@@ -21,6 +22,7 @@ export const appRouter = createRouter({
   order: orderRouter,
   chat: chatRouter,
   admin: adminRouter,
+  accountDeletion: accountDeletionRouter,
   commercial: commercialRouter,
   category: categoryRouter,
   settings: settingsRouter,

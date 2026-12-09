@@ -291,3 +291,20 @@ export const appSettings = pgTable("app_settings", {
   value: text("value"),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+export const accountDeletionRequests = pgTable("account_deletion_requests", {
+  id: serial().primaryKey(),
+  reference: varchar("reference", { length: 36 }).notNull().unique(),
+  accountRole: varchar("account_role", { length: 16 }).notNull(),
+  accountContact: varchar("account_contact", { length: 254 }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  verifiedBy: integer("verified_by"),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  closedBy: integer("closed_by"),
+  outcome: varchar("outcome", { length: 16 }),
+}, (t) => [
+  check("account_deletion_role_check", sql`${t.accountRole} IN ('customer', 'merchant', 'driver', 'commercial')`),
+  check("account_deletion_outcome_check", sql`${t.outcome} IN ('processed', 'rejected')`),
+  index("account_deletion_contact_idx").on(t.accountRole, t.accountContact, t.createdAt),
+]);

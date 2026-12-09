@@ -211,6 +211,7 @@ app.get("/api/health", async (c) => {
     const result = await getDb().execute<{ ready: boolean }>(sql`
       SELECT to_regclass('public.commercial_team') IS NOT NULL
         AND to_regclass('public.commission_entries') IS NOT NULL
+        AND to_regclass('public.account_deletion_requests') IS NOT NULL
         AND EXISTS (SELECT 1 FROM information_schema.columns
           WHERE table_schema='public' AND table_name='commerces' AND column_name='whatsapp')
         AND (SELECT count(*) FROM information_schema.columns

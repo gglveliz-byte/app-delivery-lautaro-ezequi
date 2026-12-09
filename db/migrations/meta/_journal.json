@@ -78,6 +78,13 @@
       "when": 1796766050939,
       "tag": "0010_order_delivery_coordinates",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796838406479,
+      "tag": "0011_account_deletion_requests",
+      "breakpoints": true
     }
   ]
 }

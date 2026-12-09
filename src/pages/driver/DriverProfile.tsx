@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import {
   ArrowLeft,
   User,
@@ -241,7 +241,8 @@ export default function DriverProfile() {
       )}
 
       {/* Actions */}
-      <div className="px-4 mt-6 mb-6">
+      <div className="px-4 mt-6 mb-6 space-y-2">
+        <Link to="/eliminar-cuenta?tipo=driver" className="flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-medium text-gray-700">Eliminar cuenta y datos</Link>
         <button
           onClick={handleLogout}
           className="w-full bg-white rounded-xl card-shadow p-4 flex items-center gap-3 text-red-500 hover:bg-red-50 transition-colors"

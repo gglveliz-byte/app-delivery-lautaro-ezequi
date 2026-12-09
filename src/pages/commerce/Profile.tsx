@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useState, useEffect, useRef } from "react";
 import {
   Camera, Store, LocateFixed, MapPin, Save, Check, Image
@@ -267,6 +268,7 @@ export default function CommerceProfile() {
             ))}
           </section>
         )}
+        <Link to="/eliminar-cuenta?tipo=merchant" className="inline-flex min-h-11 items-center text-xs font-semibold text-slate-700 underline">Eliminar cuenta y datos</Link>
       </div>
     </CommerceLayout>
   );
