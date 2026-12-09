@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 
 const password = 'Simulador-YaLlega-2026!';
-const viewports = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
+const viewports = { desktop: { width: 1440, height: 900 }, mobile: { width: 320, height: 740 } };
 const visible = locator => locator.waitFor({ state: 'visible' });
 
 async function go(page, path, app) {
@@ -67,10 +67,23 @@ async function run(browser, mode, viewport, { app, email, secret, evidence }) {
       whatsapp: '0005550144', address: 'Calle Simulada 101', lat: '-38.5326', lng: '-72.4409',
       description: 'Registro ficticio creado desde el simulador.',
     };
+    assert.equal(await sales.locator('input[name=whatsapp]').isVisible(), false);
+    await sales.getByRole('button', { name: 'Ubicar en el mapa' }).click();
+    const picker = sales.getByRole('region', { name: 'Mapa para seleccionar ubicación' });
+    await picker.locator('.leaflet-map-pane').waitFor({ state: 'attached' });
+    await picker.click({ position: { x: 90, y: 100 } });
+    await visible(sales.getByRole('status').filter({ hasText: 'Ubicación seleccionada' }));
+    await sales.getByRole('button', { name: 'Ocultar mapa' }).click();
+    await sales.getByText('Datos opcionales', { exact: true }).click();
+    await sales.getByText('Coordenadas manuales', { exact: true }).click();
+    await visible(sales.locator('input[name=lat]'));
+    assert.ok(await sales.locator('input[name=lat]').inputValue());
+    assert.ok(await sales.locator('input[name=lng]').inputValue());
     for (const [name, value] of Object.entries(fields)) await sales.locator(`form [name="${name}"]`).fill(value);
     const category = sales.locator('select[name=category]');
     await category.waitFor({ state: 'visible' });
     await category.selectOption({ index: 1 });
+    await sales.getByText('Datos opcionales', { exact: true }).click();
     await record(sales, 'sales-create-form');
     await sales.getByRole('button', { name: 'Crear comercio y acceso' }).click();
     await visible(sales.getByText('Comercio registrado.', { exact: false }));

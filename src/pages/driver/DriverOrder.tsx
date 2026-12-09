@@ -126,14 +126,13 @@ export default function DriverOrder() {
     }
   }, [delivered, navigate]);
 
-  const openRoute = () => {
-    const point = mapCoordinates(order?.deliveryLat, order?.deliveryLng);
-    const destination = point ? `${point.lat},${point.lng}` : order?.deliveryAddress;
-    if (destination) window.open(
-      `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`,
-      "_blank", "noopener,noreferrer",
-    );
-  };
+  const nextPickup = order?.commerces?.find((c) => !pickedUpCommerceIds.includes(c.id) && c.status === "ready_for_pickup")
+    ?? order?.commerces?.find((c) => !pickedUpCommerceIds.includes(c.id));
+  const routePoint = nextPickup ? mapCoordinates(nextPickup.lat, nextPickup.lng) : mapCoordinates(order?.deliveryLat, order?.deliveryLng);
+  const navigationDestination = routePoint ? `${routePoint.lat},${routePoint.lng}`
+    : nextPickup ? nextPickup.address : order?.deliveryAddress;
+  const navigationHref = navigationDestination?.trim()
+    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(navigationDestination)}` : null;
 
   useEffect(() => {
     if (!map || !order) return;
@@ -202,22 +201,15 @@ export default function DriverOrder() {
       bounds.extend([destCoords.lat, destCoords.lng]);
     }
 
-    // Route polyline: through all commerces then to destination
-    const routePoints: [number, number][] = [];
-    if (commerceCoords.length > 0 && destCoords) {
-      routePoints.push(...commerceCoords, [destCoords.lat, destCoords.lng]);
-      L.polyline(routePoints, {
-        color: "#1565C0",
-        weight: 2.5,
-        opacity: 0.5,
-        dashArray: "8,8",
-      }).addTo(markers);
-    }
-
-    const fitKey = JSON.stringify([order.id, commerceCoords, destCoords, Boolean(courier)]);
+    const fitKey = JSON.stringify([order.id, commerceCoords, destCoords, Boolean(courier), picked]);
     if (bounds.isValid() && (fitted.current?.map !== map || fitted.current?.key !== fitKey)) {
       fitted.current = { map, key: fitKey };
-      map.fitBounds(bounds, { padding: [35, 35], maxZoom: 15 });
+      const upcoming = order.commerces?.find((c) => !picked.includes(c.id) && c.status === "ready_for_pickup")
+        ?? order.commerces?.find((c) => !picked.includes(c.id));
+      const anchor = (upcoming ? mapCoordinates(upcoming.lat, upcoming.lng) : destCoords) ?? courier;
+      const nearby = anchor && map.distance(bounds.getSouthWest(), bounds.getNorthEast()) > 30_000
+        ? L.latLngBounds([anchor, anchor]) : bounds;
+      map.fitBounds(nearby, { padding: [35, 35], maxZoom: 15, animate: false });
     }
     return () => { markers.remove(); };
   }, [map, order]);
@@ -258,7 +250,7 @@ export default function DriverOrder() {
       </div>
 
       {!mapCoordinates(order.deliveryLat, order.deliveryLng) && (
-        <p className="mx-4 mt-2 text-xs text-gray-600">Este pedido no tiene un punto de entrega en el mapa. Puedes abrir la dirección en Navegar.</p>
+        <p className="mx-4 mt-2 text-xs text-gray-600">Este pedido no tiene un punto de entrega guardado en el mapa.</p>
       )}
 
       {/* Order Info */}
@@ -437,14 +429,13 @@ export default function DriverOrder() {
         </div>
       )}
 
-      {!delivered && (
-        <button
-          onClick={openRoute}
+      {!delivered && order.status !== "cancelled" && navigationHref && (
+        <a href={navigationHref} target="_blank" rel="noopener noreferrer"
           className="mx-4 mb-2 h-10 bg-white border border-gray-200 text-gray-700 font-medium rounded-xl hover:bg-gray-50 transition-all flex items-center justify-center gap-2"
         >
           <Navigation className="w-4 h-4 text-[#2E7D32]" />
-          Abrir en Google Maps
-        </button>
+          {nextPickup ? "Cómo llegar al comercio" : "Cómo llegar al cliente"}
+        </a>
       )}
 
       {!delivered && <ChatBubble orderId={Number(id)} role="driver" />}

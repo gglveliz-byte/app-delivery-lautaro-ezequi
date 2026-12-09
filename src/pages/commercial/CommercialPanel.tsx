@@ -1,13 +1,23 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router";
-import { BriefcaseBusiness, LogOut, Plus, Search } from "lucide-react";
+import { BriefcaseBusiness, ChevronDown, LogOut, MapPin, Plus, Search } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 
+import type { Coordinates } from "./CommercialLocationPicker";
+
+const CommercialLocationPicker = lazy(() => import("./CommercialLocationPicker"));
+
 const statusLabels = { active: "Activo", inactive: "Inactivo", pending: "Pendiente", suspended: "Suspendido" };
 const date = new Intl.DateTimeFormat("es", { dateStyle: "medium" });
+
+function parseCoordinate(value: string) {
+  const normalized = value.trim().replace(",", ".");
+  return /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(normalized) ? Number(normalized) : NaN;
+}
+
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid gap-1.5 text-sm font-medium">{label}{children}</label>;
@@ -72,50 +82,103 @@ function SignIn() {
 
 function CreateShop({ onCreated, onClose }: { onCreated: (id: number) => void; onClose: () => void }) {
   const rubros = trpc.commercial.categories.useQuery();
+  const [mapOpen, setMapOpen] = useState(false);
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [coordinateError, setCoordinateError] = useState("");
+  const position = useMemo(() => {
+    const lat = parseCoordinate(latitude);
+    const lng = parseCoordinate(longitude);
+    return latitude.trim() && longitude.trim() && Number.isFinite(lat) && Number.isFinite(lng) &&
+      lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 ? { lat, lng } : null;
+  }, [latitude, longitude]);
+  const selectPosition = useCallback(({ lat, lng }: Coordinates) => {
+    setLatitude(lat.toFixed(6));
+    setLongitude(lng.toFixed(6));
+    setCoordinateError("");
+  }, []);
   const create = trpc.commercial.createShop.useMutation({ onSuccess: ({ id }) => onCreated(id) });
   useRecheckOnExpired(create.error || rubros.error);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if ((latitude || longitude) && !position) {
+      setCoordinateError("Ingresa latitud y longitud válidas, elige un punto en el mapa o borra la ubicación.");
+      return;
+    }
+    setCoordinateError("");
     const f = new FormData(e.currentTarget);
     const field = (key: string) => String(f.get(key) ?? "").trim();
     create.mutate({
       name: field("name"), ownerName: field("owner"), email: field("email"), password: String(f.get("password") ?? ""),
       address: field("address"), phone: field("phone"), whatsapp: field("whatsapp") || undefined,
       categoryId: Number(field("category")), description: field("description") || undefined,
-      lat: field("lat") ? Number(field("lat")) : undefined, lng: field("lng") ? Number(field("lng")) : undefined,
+      lat: position?.lat, lng: position?.lng,
     });
   }
-  return <Card>
-    <CardHeader>
+  return <Card className="gap-4">
+    <CardHeader className="px-4 pt-5 sm:px-6">
       <CardTitle>Registrar un comercio</CardTitle>
-      <p className="text-sm text-slate-600">Se crea su acceso de comercio y queda pendiente de activación por administración.</p>
+      <p className="text-sm text-slate-600">Se crea el acceso. Administración activa el comercio.</p>
     </CardHeader>
-    <CardContent>
-      <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-        <Field label="Nombre del negocio"><Input name="name" required minLength={2} maxLength={200} /></Field>
-        <Field label="Nombre del propietario o responsable"><Input name="owner" required minLength={2} maxLength={255} /></Field>
-        <Field label="Correo electrónico de acceso"><Input type="email" name="email" required maxLength={200} autoComplete="off" /></Field>
-        <Field label="Contraseña inicial (mín. 10 caracteres)"><Input type="password" name="password" required minLength={10} maxLength={72} autoComplete="new-password" /></Field>
-        <Field label="Teléfono"><Input type="tel" name="phone" required minLength={6} maxLength={20} /></Field>
-        <Field label="WhatsApp (opcional)"><Input type="tel" name="whatsapp" minLength={6} maxLength={20} /></Field>
-        <Field label="Dirección"><Input name="address" required minLength={3} maxLength={500} /></Field>
-        <Field label="Rubro">
-          <select name="category" required defaultValue="" className="h-9 rounded-md border bg-white px-3" disabled={!rubros.data?.length}>
-            <option value="" disabled>{rubros.isLoading ? "Cargando rubros…" : "Selecciona un rubro"}</option>
-            {rubros.data?.map((r) => <option value={r.id} key={r.id}>{r.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Latitud (opcional)"><Input type="number" name="lat" min={-90} max={90} step="any" placeholder="-0.220000" /></Field>
-        <Field label="Longitud (opcional)"><Input type="number" name="lng" min={-180} max={180} step="any" placeholder="-78.510000" /></Field>
-        <div className="sm:col-span-2"><Field label="Descripción (opcional)">
-          <textarea name="description" rows={3} maxLength={1500} className="rounded-md border p-2" />
-        </Field></div>
+    <CardContent className="px-4 sm:px-6">
+      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+        <Field label="Nombre del negocio"><Input className="min-h-11" name="name" required minLength={2} maxLength={200} /></Field>
+        <Field label="Nombre del propietario o responsable"><Input className="min-h-11" name="owner" required minLength={2} maxLength={255} /></Field>
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 sm:col-span-2 sm:gap-3">
+          <Field label="Teléfono"><Input className="min-h-11" type="tel" name="phone" required minLength={6} maxLength={20} /></Field>
+          <Field label="Rubro">
+            <select name="category" required defaultValue="" className="h-11 min-w-0 rounded-md border bg-white px-2" disabled={!rubros.data?.length}>
+              <option value="" disabled>{rubros.isLoading ? "Cargando…" : "Selecciona"}</option>
+              {rubros.data?.map((r) => <option value={r.id} key={r.id}>{r.name}</option>)}
+            </select>
+          </Field>
+        </div>
         <div className="sm:col-span-2">
-          <Failure message={create.error?.message || (rubros.isError ? "No pude cargar los rubros." : undefined)} />
+          <Field label="Dirección"><Input className="min-h-11" name="address" required minLength={3} maxLength={500} /></Field>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" className="min-h-10" aria-expanded={mapOpen} aria-controls="commercial-location-map" onClick={() => setMapOpen(!mapOpen)}>
+              <MapPin aria-hidden className="size-4" />
+              {mapOpen ? "Ocultar mapa" : position ? "Cambiar ubicación" : "Ubicar en el mapa"}
+            </Button>
+            {position && <span role="status" className="text-xs text-green-800">Ubicación seleccionada</span>}
+            {(latitude || longitude) && <Button type="button" variant="ghost" size="sm" className="min-h-10" onClick={() => {
+              setLatitude(""); setLongitude(""); setCoordinateError("");
+            }}>Borrar ubicación</Button>}
+          </div>
+          <div id="commercial-location-map" className={mapOpen ? "mt-2" : ""}>
+            {mapOpen && <Suspense fallback={<p role="status" className="text-sm text-slate-600">Abriendo mapa…</p>}>
+              <CommercialLocationPicker position={position} onSelect={selectPosition} />
+            </Suspense>}
+          </div>
+        </div>
+        <Field label="Correo electrónico de acceso"><Input className="min-h-11" type="email" name="email" required maxLength={200} autoComplete="off" /></Field>
+        <Field label="Contraseña inicial (mín. 10 caracteres)"><Input className="min-h-11" type="password" name="password" required minLength={10} maxLength={72} autoComplete="new-password" /></Field>
+
+        <details className="group rounded-lg border sm:col-span-2">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            Datos opcionales <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+          </summary>
+          <div className="grid gap-3 border-t p-3">
+            <Field label="WhatsApp (opcional)"><Input type="tel" name="whatsapp" maxLength={20} /></Field>
+            <Field label="Descripción (opcional)">
+              <textarea name="description" rows={2} maxLength={1500} className="rounded-md border p-2" />
+            </Field>
+            <details className="rounded-md bg-slate-50 px-2">
+              <summary className="flex min-h-10 cursor-pointer items-center text-sm font-medium">Coordenadas manuales</summary>
+              <div className="grid gap-2 pb-2 sm:grid-cols-2">
+                <Field label="Latitud (opcional)"><Input type="text" inputMode="decimal" name="lat" value={latitude} onChange={(e) => setLatitude(e.target.value)} /></Field>
+                <Field label="Longitud (opcional)"><Input type="text" inputMode="decimal" name="lng" value={longitude} onChange={(e) => setLongitude(e.target.value)} /></Field>
+              </div>
+            </details>
+          </div>
+        </details>
+
+        <div className="sm:col-span-2">
+          <Failure message={coordinateError || create.error?.message || (rubros.isError ? "No pude cargar los rubros." : undefined)} />
           {!rubros.isLoading && !rubros.isError && !rubros.data?.length && <Failure message="Administración debe crear un rubro antes del alta." />}
           <div className="mt-3 flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>Cancelar</Button>
-            <Button type="submit" className="bg-green-700 hover:bg-green-800" disabled={create.isPending || !rubros.data?.length}>
+            <Button type="button" variant="outline" className="min-h-11" onClick={onClose}>Cancelar</Button>
+            <Button type="submit" className="min-h-11 flex-1 bg-green-700 hover:bg-green-800 sm:flex-none" disabled={create.isPending || !rubros.data?.length}>
               {create.isPending ? "Registrando…" : "Crear comercio y acceso"}
             </Button>
           </div>

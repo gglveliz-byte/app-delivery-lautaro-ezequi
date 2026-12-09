@@ -186,12 +186,22 @@ export async function runOrdersSimulator({ browser, baseURL, fixture = seed, art
       await route(driver, `/driver/order/${orderId}`);
 
       step = `retirar y seguir orden ${orderId} en el mapa`;
+      const pickupLink = driver.getByRole("link", { name: "Cómo llegar al comercio" });
+      await visible(pickupLink);
+      const pickupDestination = new URL(await pickupLink.getAttribute("href")).searchParams.get("destination");
       await button(driver, "Recoger").click();
+      const deliveryLink = driver.getByRole("link", { name: "Cómo llegar al cliente" });
+      await visible(deliveryLink);
+      const deliveryDestination = new URL(await deliveryLink.getAttribute("href")).searchParams.get("destination");
+      assert.notEqual(pickupDestination, deliveryDestination, "Navegación distingue retiro de entrega");
       await button(driver, "Camino al cliente").click();
       await visible(button(driver, "Completar entrega"));
       await visible(customer.getByText("Repartidor en camino", { exact: true }));
       const map = customer.locator('[aria-label="Mapa del pedido"].leaflet-container');
       await visible(map);
+      assert.equal(await map.locator(".leaflet-overlay-pane path").count(), 0, "No se dibuja una ruta vial falsa");
+      assert.equal(await driver.locator('[aria-label="Mapa del reparto"] .leaflet-overlay-pane path').count(), 0);
+      if (payment === "Transferencia") await visible(button(customer, "Ver todos los puntos"));
       if (useRealTiles) {
         step = `cargar teselas reales del pedido ${orderId} en cliente y repartidor`;
         await assertDecodedBasemap(customer, "Mapa del pedido");

@@ -195,7 +195,7 @@ export const orderRouter = createRouter({
       const commerceIds = [...new Set(items.map((i) => i.commerceId))];
       const commerceList = commerceIds.length > 0
         ? await db
-            .select({ id: commerces.id, name: commerces.name, logo: commerces.logo, lat: commerces.lat, lng: commerces.lng })
+            .select({ id: commerces.id, name: commerces.name, logo: commerces.logo, lat: commerces.lat, lng: commerces.lng, address: commerces.address })
             .from(commerces)
             .where(sql`${commerces.id} IN (${sql.join(commerceIds, sql`, `)})`)
         : [];

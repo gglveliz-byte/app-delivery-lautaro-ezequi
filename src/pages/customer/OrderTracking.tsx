@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router";
-import { ArrowLeft, Phone, MapPin, Navigation, Clock, Crosshair, AlertTriangle, Upload } from "lucide-react";
+import { ArrowLeft, Phone, MapPin, Navigation, Crosshair, AlertTriangle, Upload } from "lucide-react";
 import { useOrder, useUpdatePaymentReceipt } from "@/hooks/useDeliveryData";
 import { useOrderEvents } from "@/hooks/useOrderEvents";
 import { trpc } from "@/providers/trpc";
@@ -25,11 +25,9 @@ const driverIcon = L.divIcon({
   className: "",
   html: `<div style="width:44px;height:44px;background:linear-gradient(135deg,#2E7D32,#1B5E20);border:3px solid white;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(46,125,50,0.5);animation:driverPulse 2s infinite;transition:all 0.3s ease;">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M5 18a2 2 0 1 0 4 0a2 2 0 0 0-4 0"/>
-      <path d="M15 18a2 2 0 1 0 4 0a2 2 0 0 0-4 0"/>
-      <path d="M5 18H3V6a1 1 0 0 1 1-1h10l3 5h2a3 3 0 0 1 3 3v5h-2"/>
-      <path d="M9 18h6"/>
-      <circle cx="18" cy="10" r="1"/>
+      <circle cx="5" cy="17" r="3"/>
+      <circle cx="19" cy="17" r="3"/>
+      <path d="m5 17 4-6h5l3 6m-5-10h4l3 10M7 11H4m7 6h4"/>
     </svg>
   </div>`,
   iconSize: [44, 44],
@@ -90,7 +88,7 @@ export default function OrderTracking() {
   const fittedRef = useRef<string | null>(null);
   const driverMarkerRef = useRef<L.Marker | null>(null);
   const deliveryMarkerRef = useRef<L.Marker | null>(null);
-  const polylineRef = useRef<L.Polyline | null>(null);
+  const overviewRef = useRef<L.LatLngBounds | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const prevDriverPosRef = useRef<{ lat: number; lng: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -118,7 +116,7 @@ export default function OrderTracking() {
       if (animFrameRef.current !== null) cancelAnimationFrame(animFrameRef.current);
       driverMarkerRef.current = null;
       deliveryMarkerRef.current = null;
-      polylineRef.current = null;
+      overviewRef.current = null;
       prevDriverPosRef.current = null;
       fittedRef.current = null;
     };
@@ -171,9 +169,6 @@ export default function OrderTracking() {
       if (layer instanceof L.Marker && layer !== driverMarkerRef.current && layer !== deliveryMarkerRef.current) {
         map.removeLayer(layer);
       }
-      if (layer instanceof L.Polyline && layer !== polylineRef.current) {
-        map.removeLayer(layer);
-      }
     });
 
     const bounds = L.latLngBounds([]);
@@ -217,39 +212,36 @@ export default function OrderTracking() {
         prevDriverPosRef.current = driverCoords;
       }
       bounds.extend(driverCoords);
-      const target = savedDestination ?? firstCommerce;
-      if (target) {
-        if (polylineRef.current) {
-          polylineRef.current.setLatLngs([driverCoords, target]);
-        } else {
-          polylineRef.current = L.polyline([driverCoords, target], {
-            color: "#2E7D32", weight: 3, opacity: 0.7, dashArray: "10,10",
-          }).addTo(map);
-        }
-      } else if (polylineRef.current) {
-        polylineRef.current.remove();
-        polylineRef.current = null;
-      }
     } else {
       if (animFrameRef.current !== null) cancelAnimationFrame(animFrameRef.current);
       driverMarkerRef.current?.remove();
-      polylineRef.current?.remove();
       driverMarkerRef.current = null;
-      polylineRef.current = null;
       prevDriverPosRef.current = null;
     }
 
     // Fit once as the available points change; do not grab the map back while the user pans.
-    const fitKey = JSON.stringify([order.id, savedDestination, firstCommerce, Boolean(driverCoords)]);
+    overviewRef.current = bounds;
+    const toCustomer = ["picked_up", "on_the_way", "delivered"].includes(order.status);
+    const anchor = driverCoords ?? (toCustomer ? savedDestination ?? firstCommerce : firstCommerce ?? savedDestination);
+    const fitKey = JSON.stringify([order.id, savedDestination, firstCommerce, Boolean(driverCoords), toCustomer]);
     if (bounds.isValid() && fittedRef.current !== fitKey) {
       fittedRef.current = fitKey;
-      map.fitBounds(bounds, { padding: [35, 35], maxZoom: 15 });
+      // Keep the default view useful even if legacy/test pins are in different cities.
+      const nearby = anchor && map.distance(bounds.getSouthWest(), bounds.getNorthEast()) > 30_000
+        ? L.latLngBounds([anchor, anchor]) : bounds;
+      map.fitBounds(nearby, { padding: [35, 35], maxZoom: 15, animate: false });
     }
   }, [map, order, driverPos, deliveryLat, deliveryLng, animateDriverMarker]);
 
-  // Follow driver
   useEffect(() => {
-    if (followDriver && driverPos && map) map.setView(driverPos, 15, { animate: true });
+    if (!map) return;
+    const stopFollow = () => setFollowDriver(false);
+    map.on("dragstart", stopFollow);
+    return () => { map.off("dragstart", stopFollow); };
+  }, [map]);
+
+  useEffect(() => {
+    if (followDriver && driverPos && map) map.panTo(driverPos, { animate: true });
   }, [followDriver, driverPos, map]);
 
   const isDelivered = order?.status === "delivered";
@@ -280,17 +272,6 @@ export default function OrderTracking() {
   const currentStepIndex = statusSteps.findIndex((s) => s.key === order.status);
   const progress = currentStepIndex >= 0 ? ((currentStepIndex + 1) / statusSteps.length) * 100 : 0;
 
-  // Estimated time
-  const estimatedMinutes = (() => {
-    if (!driverPos || !destination) return null;
-    const R = 6371;
-    const dLat = (destination.lat - driverPos.lat) * Math.PI / 180;
-    const dLng = (destination.lng - driverPos.lng) * Math.PI / 180;
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(driverPos.lat * Math.PI / 180) * Math.cos(destination.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
-    const distanceKm = R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return Math.max(1, Math.round(distanceKm * 3));
-  })();
-
   return (
     <div className="mobile-container bg-gray-50 min-h-screen pb-safe">
       {/* Header */}
@@ -318,10 +299,22 @@ export default function OrderTracking() {
       <div className="h-60 sm:h-64 bg-gray-100 relative" style={{ zIndex: 1 }}>
         <div ref={containerRef} className="absolute inset-0" aria-label="Mapa del pedido" />
         {tileState === "unavailable" && <MapTileWarning onRetry={retryTiles} />}
+        {destination && order.commerces?.some((c: {lat: unknown; lng: unknown}) => mapCoordinates(c.lat, c.lng)) && (
+          <button type="button" onClick={() => {
+            setFollowDriver(false);
+            const bounds = overviewRef.current;
+            if (map && bounds?.isValid()) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+          }} className="absolute bottom-6 left-3 z-[500] min-h-10 rounded-full bg-white px-3 text-xs font-semibold text-slate-700 shadow-md">
+            Ver todos los puntos
+          </button>
+        )}
         {/* Follow driver button */}
         {driverPos && !isDelivered && !isCancelled && (
           <button
-            onClick={() => setFollowDriver(!followDriver)}
+            onClick={() => {
+              if (!followDriver) map?.setView(driverPos, 15);
+              setFollowDriver(!followDriver);
+            }}
             type="button"
             aria-label="Seguir al repartidor en el mapa"
             aria-pressed={followDriver}
@@ -347,12 +340,9 @@ export default function OrderTracking() {
               <strong>{order.driver.name}</strong> — {order.driver.phone}
             </span>
           </div>
-          {estimatedMinutes && !isDelivered && (
-            <div className="flex items-center gap-1 text-[#2E7D32] font-bold">
-              <Clock className="w-3.5 h-3.5" />
-              <span>~{estimatedMinutes} min</span>
-            </div>
-          )}
+          {!isDelivered && <span className="ml-2 text-right text-xs text-gray-700">
+            {driverPos ? "Última ubicación conocida" : "Esperando ubicación del repartidor"}
+          </span>}
         </div>
       )}
 
