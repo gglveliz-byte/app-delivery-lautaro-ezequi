@@ -1,3 +1,4 @@
+import { neuroConnectorRouter } from "./neuro-connector-router";
 import { accountDeletionRouter } from "./account-deletion-router";
 import { loginRouter } from "./login-router";
 import { customerRouter } from "./customer-router";
@@ -23,6 +24,7 @@ export const appRouter = createRouter({
   chat: chatRouter,
   admin: adminRouter,
   accountDeletion: accountDeletionRouter,
+  neuroConnector: neuroConnectorRouter,
   commercial: commercialRouter,
   category: categoryRouter,
   settings: settingsRouter,

@@ -1,0 +1,1 @@
+ALTER TABLE "customer_otp_challenges" ADD COLUMN "provider_otp_id" varchar(36);

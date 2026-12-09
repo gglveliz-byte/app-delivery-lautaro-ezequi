@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runAndroidBack } from "./simulator-android-back.mjs";
+import { runNeuroConnector } from "./simulator-neuro-connector.mjs";
 import { runAccountDeletion } from "./simulator-account-deletion.mjs";
 import { runCommercial } from "./simulator-commercial.mjs";
 import { runMerchantBasemap, runOrders } from "./simulator-orders.mjs";
@@ -79,7 +80,7 @@ const accounts = {
   merchantEmail: "comercio@ya-llega.example.test",
   commercialEmail: "ventas@ya-llega.example.test",
   driverPhone: "0005550101",
-  customerPhone: "0005550102",
+  customerPhone: "900050102",
   password: "Simulador-YaLlega-2026!",
 };
 const checks = [];
@@ -104,6 +105,7 @@ try {
   checks.push(...(orders.checks || []));
   checks.push(...await runMerchantLayout({ ...base, commercial, orders }));
   checks.push(...await runCommissions({ ...base, commercial }));
+  checks.push(...await runNeuroConnector(base));
   const result = { result: "PASS", timestamp: new Date().toISOString(), environment: "localhost, PostgreSQL de prueba con datos ficticios", tileSource, checks, orderIds: orders.orderIds ?? [] };
   await writeFile(resolve(out, "resultado.json"), JSON.stringify(result, null, 2) + "\n");
   console.log(JSON.stringify(result, null, 2));
