@@ -20,7 +20,7 @@ export async function runNeuroConnector({ browser, baseURL, accounts, evidence }
     await page.getByRole("button", { name: "Más", exact: true }).click();
     await page.getByRole("button", { name: "WhatsApp para códigos", exact: true }).click();
     await page.getByText("Todavía no hay un número propio conectado.").waitFor();
-    await page.getByRole("region", { name: "Remitente activo" }).getByText(/Envío actual:.*0000 0100/).waitFor();
+    await page.getByRole("region", { name: "Remitente activo" }).getByText(/Remitente configurado:.*0000 0100/).waitFor();
     // This intercept never sends a request to NeuroAPI or Meta.
     await admin.route("https://neurochat.com.ec/connect/session?*", async route => {
       const target = new URL(new URL(route.request().url()).searchParams.get("sim_return"));
@@ -30,7 +30,7 @@ export async function runNeuroConnector({ browser, baseURL, accounts, evidence }
     });
     await page.getByRole("button", { name: "Conectar mi WhatsApp" }).click();
     await page.getByText("La línea propia quedó activa.").waitFor();
-    await page.getByRole("region", { name: "Remitente activo" }).getByText(/Envío actual:.*0000 0199/).waitFor();
+    await page.getByRole("region", { name: "Remitente activo" }).getByText(/Remitente configurado:.*0000 0199/).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await evidence(page, "conector-otp-remitente");
     for (const [phone, code] of [["+56900000077", "654321"], ["+56900000088", "123456"]]) {
@@ -42,7 +42,7 @@ export async function runNeuroConnector({ browser, baseURL, accounts, evidence }
       assert.deepEqual((await verified.json()).result.data.json, { success: false, customer: null }, "Valid code with no registered account");
     }
     await page.getByRole("button", { name: "Usar solo línea Neuro", exact: true }).click();
-    await page.getByRole("region", { name: "Remitente activo" }).getByText(/Envío actual:.*0000 0100/).waitFor();
+    await page.getByRole("region", { name: "Remitente activo" }).getByText(/Remitente configurado:.*0000 0100/).waitFor();
     return [
       "NeuroAPI: Admin inicia Embedded Signup simulado y vuelve a Ya Llega con la línea propia seleccionada.",
       "NeuroAPI: OTP con identificador de emisión, línea propia y respaldo ante rechazo explícito; no se envió nada real.",
