@@ -11,7 +11,7 @@
  */
 
 import { z } from "zod";
-import { eq, desc, and, gte, lte, sql } from "drizzle-orm";
+import { eq, desc, and, gte, lte, sql, notLike } from "drizzle-orm";
 import { getDb } from "../queries/connection";
 import {
   appSettings,
@@ -24,16 +24,17 @@ import {
 import { adminQuery } from "../middleware";
 import { emit } from "../events";
 
+const editableSettingKey = z.string().refine(key => !key.startsWith("neuro_otp_"), "Usa la configuración de WhatsApp para códigos.");
 export const adminSettingsProcedures = {
   // Lectura de todas las configuraciones del sistema
   settings: adminQuery.query(async () => {
     const db = getDb();
-    return db.select().from(appSettings);
+    return db.select().from(appSettings).where(notLike(appSettings.key, "neuro\\_otp\\_%"));
   }),
 
   // Actualización individual de una clave de configuración
   updateSetting: adminQuery
-    .input(z.object({ key: z.string(), value: z.string() }))
+    .input(z.object({ key: editableSettingKey, value: z.string() }))
     .mutation(async ({ input }) => {
       const db = getDb();
       const existing = await db.select().from(appSettings).where(eq(appSettings.key, input.key));
@@ -55,7 +56,7 @@ export const adminSettingsProcedures = {
   updateSettingsBulk: adminQuery
     .input(
       z.object({
-        settings: z.array(z.object({ key: z.string(), value: z.string() })),
+        settings: z.array(z.object({ key: editableSettingKey, value: z.string() })),
       })
     )
     .mutation(async ({ input }) => {

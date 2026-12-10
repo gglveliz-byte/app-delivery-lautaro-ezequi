@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { runNeuroAdminPilot } from "./simulator-neuro-admin-pilot.mjs";
 import { runAndroidBack } from "./simulator-android-back.mjs";
 import { runAccountDeletion } from "./simulator-account-deletion.mjs";
 import { runCommercial } from "./simulator-commercial.mjs";
@@ -96,6 +97,7 @@ try {
     await runMerchantBasemap(base);
     checks.push("Mapa del comercio: teselas reales y reintento sin perder el marcador.");
   }
+  checks.push(...await runNeuroAdminPilot(base));
   checks.push(...await runAndroidBack(base));
   checks.push(...await runAccountDeletion(base));
   const commercial = await runCommercial(base);
