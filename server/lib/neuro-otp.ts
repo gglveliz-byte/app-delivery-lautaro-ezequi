@@ -87,9 +87,11 @@ function knownSenderFailure(code: unknown) {
   return code === "NO_PHONE_NUMBER" || code === "TEMPLATES_NOT_APPROVED" || code === "SENDER_NOT_FOUND";
 }
 export class NeuroOtpSendError extends TRPCError {
-  constructor(readonly reason: SendRejection | "UNCONFIRMED") {
+  readonly reason: SendRejection | "UNCONFIRMED";
+  constructor(reason: SendRejection | "UNCONFIRMED") {
     super({ code: reason === "RATE_LIMIT_OTP_SEND" ? "TOO_MANY_REQUESTS" : "SERVICE_UNAVAILABLE",
       message: reason === "UNCONFIRMED" ? uncertain : sendRejections[reason] });
+    this.reason = reason;
   }
 }
 export async function readNeuroOtpStatus(id: string) {
