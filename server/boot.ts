@@ -233,6 +233,9 @@ app.all("/api/trpc/*", async (c) => {
       req: c.req.raw,
       router: appRouter,
       createContext,
+      onError({ path, error }) {
+        if (path === "login.login") console.warn("[login] response code:", error.code);
+      },
     });
   } catch (err) {
     console.error("[tRPC] handler error:", err);

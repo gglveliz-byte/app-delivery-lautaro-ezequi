@@ -8,6 +8,17 @@ export async function runNeuroAdminPilot({ browser, baseURL, accounts, evidence 
   const phone = "+56 9 0000 0102";
   try {
     assert.equal((await api("neuroConnector.sendPilot", { phone })).status(), 401);
+    const cleanContext = await browser.newContext();
+    try {
+      const login = (email) => cleanContext.request.post(`${baseURL}/api/trpc/login.login`, {
+        data: { json: { email, password: accounts.password } },
+      });
+      const malformed = await login("correo-sin-dominio");
+      assert.equal(malformed.status(), 400);
+      const padded = await login(" " + accounts.adminEmail + " ");
+      assert.equal(padded.status(), 200);
+      assert.equal((await padded.json()).result.data.json.role, "admin");
+    } finally { await cleanContext.close(); }
     await page.goto(baseURL + "/login");
     await page.locator('input[type="email"]').fill(accounts.adminEmail);
     await page.locator('input[type="password"]').fill(accounts.password);
@@ -33,6 +44,6 @@ export async function runNeuroAdminPilot({ browser, baseURL, accounts, evidence 
     const reused = await api("neuroConnector.verifyPilot", { phone, id, code: "123456" });
     assert.equal((await reused.json()).result.data.json.verified, false);
     await evidence(page, "neuro-piloto-admin-320");
-    return ["Piloto Neuro solo Admin: usa línea system, verifica, rechaza código incorrecto y reuso, y limita reenvíos a 60 s."];
+    return ["Acceso Admin: tolera espacios en el correo y distingue formato inválido.", "Piloto Neuro solo Admin: usa línea system, verifica, rechaza código incorrecto y reuso, y limita reenvíos a 60 s."];
   } finally { await ctx.close(); }
 }

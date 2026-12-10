@@ -30,7 +30,7 @@ export async function seedAdminUser() {
 export const loginRouter = createRouter({
   login: publicQuery
     .input(z.object({
-      email: z.string().email().optional(),
+      email: z.string().trim().email("Escribe un correo válido.").optional(),
       phone: z.string().optional(),
       password: z.string().min(1, "Contraseña requerida"),
     }))

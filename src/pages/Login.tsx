@@ -22,8 +22,9 @@ export default function Login() {
     try {
       const input: any = { password };
       if (loginType === "email") {
-        if (!email) { setError("Email requerido"); setLoading(false); return; }
-        input.email = email;
+        const cleanEmail = email.trim();
+        if (!cleanEmail) { setError("Escribe tu correo."); return; }
+        input.email = cleanEmail;
       } else {
         if (!phone) { setError("Teléfono requerido"); setLoading(false); return; }
         input.phone = phone;
@@ -47,8 +48,19 @@ export default function Login() {
       } else {
         setError(result?.message || "Credenciales inválidas");
       }
-    } catch {
-      setError("Error de conexión");
+    } catch (cause) {
+      const status = cause instanceof Error ? /^HTTP (\d{3}):/.exec(cause.message)?.[1] : undefined;
+      if (status === "400" || status === "422") {
+        setError("Revisa el formato del correo o del teléfono y completa la contraseña.");
+      } else if (status === "429") {
+        setError("Hubo demasiados intentos. Espera un momento antes de volver a intentar.");
+      } else if (status && Number(status) >= 500) {
+        setError("El servidor no pudo iniciar la sesión. Intenta en un momento.");
+      } else if (status) {
+        setError("El servidor no pudo completar el acceso. Intenta de nuevo.");
+      } else {
+        setError("No se pudo conectar con Ya Llega. Revisa tu conexión e intenta de nuevo.");
+      }
     } finally {
       setLoading(false);
     }
