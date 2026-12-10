@@ -5,6 +5,7 @@ import { getDb } from "./queries/connection";
 import { customers } from "@db/schema";
 import { eq, sql } from "drizzle-orm";
 import { setCustomerCookies, clearCustomerCookies, verifyRefreshToken } from "./customer-auth";
+import { checkCustomerOtp, customerPhoneInput, guardOtpOrigin, otpProof, otpPurpose, requestCustomerOtp } from "./customer-otp";
 
 
 const contactFields = {
@@ -15,55 +16,51 @@ const contactFields = {
   address: customers.address,
 };
 
+// Match only the complete international number (including historical spacing).
+function exactInternationalPhone(phone: string) {
+  return sql`REGEXP_REPLACE(${customers.phone}, '[^0-9]', '', 'g') = ${phone.slice(1)}`;
+}
+
 export const customerRouter = createRouter({
-  register: publicQuery
-    .input(
-      z.object({
-        firstName: z.string().min(1),
-        lastName: z.string().min(1),
-        phone: z.string().min(6),
-        address: z.string().min(1),
-      })
-    )
+  requestOtp: publicQuery.input(z.object({ phone: customerPhoneInput, purpose: otpPurpose }))
     .mutation(async ({ input, ctx }) => {
-      const db = getDb();
-      const existing = await db.select().from(customers).where(eq(customers.phone, input.phone));
-      let customer;
-      if (existing.length > 0) {
-        customer = existing[0];
-      } else {
-        const result = await db.insert(customers).values(input).returning();
-        customer = result[0];
-      }
-
-      await setCustomerCookies(ctx.resHeaders, ctx.req.headers, customer.id);
-      return { success: true, customer: { id: customer.id, firstName: customer.firstName, lastName: customer.lastName, phone: customer.phone, address: customer.address } };
+      guardOtpOrigin(ctx.req);
+      ctx.resHeaders.set("Cache-Control", "no-store");
+      return requestCustomerOtp(input.phone, input.purpose);
     }),
 
-  login: publicQuery
-    .input(z.object({ phone: z.string() }))
-    .mutation(async ({ input, ctx }) => {
-      const db = getDb();
-      let result = await db.select().from(customers).where(eq(customers.phone, input.phone));
-      
-      // Fallback: buscar por dígitos si no coincide exacto
-      if (result.length === 0) {
-        const digits = input.phone.replace(/\D/g, "");
-        if (digits.length >= 7) {
-          result = await db
-            .select()
-            .from(customers)
-            .where(sql`REGEXP_REPLACE(${customers.phone}, '[^0-9]', '', 'g') LIKE ${'%' + digits.slice(-8)}`);
-        }
-      }
+  register: publicQuery.input(otpProof.extend({
+    firstName: z.string().trim().min(1).max(100),
+    lastName: z.string().trim().min(1).max(100),
+    address: z.string().trim().min(1).max(500),
+  })).mutation(async ({ input, ctx }) => {
+    guardOtpOrigin(ctx.req);
+    ctx.resHeaders.set("Cache-Control", "no-store");
+    await checkCustomerOtp(input, "register");
+    const { phone, firstName, lastName, address } = input;
+    const customer = await getDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(623741089, hashtext(${phone}))`);
+      const existing = await tx.select({ id: customers.id }).from(customers).where(exactInternationalPhone(phone)).limit(1);
+      if (existing.length) return null;
+      const [created] = await tx.insert(customers).values({ firstName, lastName, phone, address }).returning(contactFields);
+      return created;
+    });
+    if (!customer) throw new TRPCError({ code: "CONFLICT", message: "Ya hay una cuenta con ese número. Inicia sesión." });
+    await setCustomerCookies(ctx.resHeaders, ctx.req.headers, customer.id);
+    return { success: true, customer };
+  }),
 
-      if (result.length === 0) {
-        return { success: false, customer: null };
-      }
-      const customer = result[0];
-      await setCustomerCookies(ctx.resHeaders, ctx.req.headers, customer.id);
-      return { success: true, customer: { id: customer.id, firstName: customer.firstName, lastName: customer.lastName, phone: customer.phone, address: customer.address } };
-    }),
+  login: publicQuery.input(otpProof).mutation(async ({ input, ctx }) => {
+    guardOtpOrigin(ctx.req);
+    ctx.resHeaders.set("Cache-Control", "no-store");
+    await checkCustomerOtp(input, "login");
+    const entries = await getDb().select(contactFields).from(customers).where(exactInternationalPhone(input.phone)).limit(2);
+    if (entries.length > 1) throw new TRPCError({ code: "CONFLICT", message: "El número necesita revisión. Contacta con soporte de Ya Llega." });
+    if (!entries.length) return { success: false, customer: null };
+    const customer = entries[0];
+    await setCustomerCookies(ctx.resHeaders, ctx.req.headers, customer.id);
+    return { success: true, customer };
+  }),
 
   checkAuth: publicQuery.query(async ({ ctx }) => {
     const customer = ctx.customer || null;
@@ -106,9 +103,8 @@ export const customerRouter = createRouter({
       z.object({
         firstName: z.string().optional(),
         lastName: z.string().optional(),
-        phone: z.string().optional(),
         address: z.string().optional(),
-      })
+      }).strict()
     )
     .mutation(async ({ input, ctx }) => {
       const db = getDb();

@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 export const trpc = createTRPCReact<AppRouter>();
 
 function handleAuthError() {
-  if (["/login", "/customer-login", "/comercial"].includes(window.location.pathname.replace(/\/$/, ""))) return
+  if (["/login", "/customer-login", "/register", "/comercial"].includes(window.location.pathname.replace(/\/$/, ""))) return
   fetch("/api/trpc/login.logout", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

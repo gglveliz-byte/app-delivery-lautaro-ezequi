@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, ShoppingBag } from "lucide-react";
 import { useCustomerSession } from "@/hooks/useCustomerSession";
-import { trpcMutate } from "@/hooks/useDeliveryData";
+import { trpc } from "@/providers/trpc";
+import { customerOtpError, useCustomerOtp } from "@/hooks/useCustomerOtp";
+import CustomerOtpField from "@/components/CustomerOtpField";
 import PhoneInput from "@/components/PhoneInput";
 
 export default function CustomerLogin() {
@@ -12,25 +14,34 @@ export default function CustomerLogin() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const otp = useCustomerOtp("login");
+  const verifyLogin = trpc.customer.login.useMutation();
+  const changeNumber = () => { otp.reset(); setError(""); };
+  async function sendCode() {
+    setError("");
+    setLoading(true);
+    try { setError(await otp.send(phone) ?? ""); }
+    finally { setLoading(false); }
+  }
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    if (!otp.challenge) { await sendCode(); return; }
     setError("");
-    if (!phone.trim()) { setError("Ingresá tu número de celular"); return; }
     setLoading(true);
     try {
-      const result: any = await trpcMutate("customer.login", { phone: phone.trim() });
-      if (result?.success && result.customer) {
+      const result = await verifyLogin.mutateAsync({ phone: otp.challenge.phone, challengeId: otp.challenge.challengeId, code: otp.code });
+      if (result.success && result.customer) {
         login(result.customer);
         localStorage.setItem("qs_session", JSON.stringify({ role: "customer", ts: Date.now() }));
         navigate("/home");
       } else {
-        setError("No encontramos una cuenta con ese número. Registrate primero.");
+        otp.reset();
+        setError("No encontramos una cuenta con el número verificado. Regístrate primero.");
       }
-    } catch {
-      setError("Error de conexión. Intentalo de nuevo.");
-    } finally {
-      setLoading(false);
-    }
+    } catch (err) { setError(customerOtpError(err)); }
+    finally { setLoading(false); }
   };
 
   return (
@@ -56,20 +67,20 @@ export default function CustomerLogin() {
       <div className="px-4 -mt-6">
         <div className="bg-white rounded-2xl card-shadow p-6">
           {error && (
-            <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded-lg">{error}</div>
+            <div role="alert" className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded-lg">{error}</div>
           )}
           <form onSubmit={handleLogin} className="space-y-4">
-            <PhoneInput
-              value={phone}
-              onChange={(v) => setPhone(v)}
-            />
+            {otp.challenge
+              ? <CustomerOtpField phone={otp.challenge.phone} retryAt={otp.challenge.retryAt} code={otp.code} onCode={otp.setCode}
+                  onResend={() => void sendCode()} onChangeNumber={changeNumber} busy={loading} />
+              : <PhoneInput value={phone} defaultCountry="CL" onChange={setPhone} />}
 
             <button
               type="submit"
               disabled={loading}
               className="w-full h-12 bg-[#2E7D32] text-white font-medium rounded-xl hover:bg-[#1B5E20] active:scale-[0.98] transition-all disabled:opacity-50 touch-target"
             >
-              {loading ? "Ingresando..." : "Entrar"}
+              {loading ? "Un momento…" : otp.challenge ? "Verificar y entrar" : "Enviar código"}
             </button>
           </form>
 

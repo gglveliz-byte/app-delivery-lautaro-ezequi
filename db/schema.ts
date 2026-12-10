@@ -308,3 +308,19 @@ export const accountDeletionRequests = pgTable("account_deletion_requests", {
   check("account_deletion_outcome_check", sql`${t.outcome} IN ('processed', 'rejected')`),
   index("account_deletion_contact_idx").on(t.accountRole, t.accountContact, t.createdAt),
 ]);
+
+export const customerOtpChallenges = pgTable("customer_otp_challenges", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  phoneDigest: varchar("phone_digest", { length: 64 }).notNull(),
+  providerOtpId: varchar("provider_otp_id", { length: 36 }),
+  purpose: varchar("purpose", { length: 8 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  ready: boolean("ready").notNull().default(false),
+  attempts: integer("attempts").notNull().default(0),
+  used: boolean("used").notNull().default(false),
+}, (t) => [
+  index("customer_otp_phone_time_idx").on(t.phoneDigest, t.createdAt),
+  index("customer_otp_time_idx").on(t.createdAt),
+  check("customer_otp_purpose_check", sql`${t.purpose} IN ('login', 'register')`),
+]);

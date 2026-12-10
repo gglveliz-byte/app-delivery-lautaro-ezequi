@@ -127,7 +127,10 @@ export async function sendNeuroOtp(phone: string, ownId: string | null) {
   let candidate = ownId;
   if (ownId) {
     const numbers = await listNeuroOtpNumbers().catch(() => null);
-    if (numbers && !numbers.some(n => n.phone_number_id === ownId && isOwnOtpNumber(n) && isReadyOtpNumber(n))) candidate = null;
+    const sharedDigits = new Set(numbers?.filter(n => n.is_shared || n.is_system_default)
+      .map(n => n.phone_number.replace(/\D/g, "")));
+    if (numbers && !numbers.some(n => n.phone_number_id === ownId && isOwnOtpNumber(n) &&
+        isReadyOtpNumber(n) && !sharedDigits.has(n.phone_number.replace(/\D/g, "")))) candidate = null;
   }
   const first = await sendOnce(phone, candidate ?? "system");
   if (!first.unavailable) return first.providerOtpId;

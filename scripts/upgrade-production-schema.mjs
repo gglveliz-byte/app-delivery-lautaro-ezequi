@@ -14,7 +14,7 @@ const base = {
   categories: ["id"],
   commerces: ["id", "name", "commission_rate", "merchant_user_id", "status", "is_open"],
   products: ["id", "commerce_id", "is_available", "unit_type"],
-  customers: ["id"],
+  customers: ["id", "phone"],
   drivers: ["id", "name", "commission_rate"],
   driver_earnings: ["id", "order_id", "driver_id", "amount", "type"],
   orders: ["id", "customer_id", "driver_id", "payment_method", "payment_receipt", "delivery_fee", "status", "created_at", "updated_at", "commerce_settled", "driver_settled"],
@@ -24,6 +24,7 @@ const base = {
   app_settings: ["key"],
 };
 const additions = {
+  customer_otp_challenges: ["id", "phone_digest", "provider_otp_id", "purpose", "created_at", "expires_at", "ready", "attempts", "used"],
   account_deletion_requests: ["id", "reference", "account_role", "account_contact", "created_at", "verified_at", "verified_by", "closed_at", "closed_by", "outcome"],
   commerces: ["whatsapp"],
   orders: ["transfer_recipient", "delivery_lat", "delivery_lng"],
@@ -66,6 +67,31 @@ try {
     console.error("[schema-upgrade] faltan columnas de la versión anterior:", missingBase.join(", "));
     throw new Error("BASELINE_MISMATCH");
   }
+  phase = "customer-otp-preflight";
+  if (!process.env.NEUROAPI_KEY?.trim()) {
+    throw Object.assign(new Error("Missing OTP key"), { code: "NEUROAPI_KEY_MISSING" });
+  }
+  // Before making OTP mandatory, reject an ambiguous legacy account set. This is
+  // read-only: never guess the country or merge accounts from matching suffixes.
+  const { rows: [audit] } = await client.query(`
+    WITH phones AS (
+      SELECT regexp_replace(btrim(coalesce(phone, '')), '[ .()-]', '', 'g') AS canonical FROM customers
+    ), duplicates AS (
+      SELECT canonical FROM phones WHERE canonical ~ '^[+][1-9][0-9]{7,14}$'
+      GROUP BY canonical HAVING count(*) > 1
+    )
+    SELECT count(*) FILTER (WHERE NOT (
+      canonical ~ '^[+][1-9][0-9]{7,14}$'
+      AND (canonical NOT LIKE '+56%' OR canonical ~ '^[+]56[0-9]{9}$')
+    ))::int AS incompatible, (SELECT count(*)::int FROM duplicates) AS duplicate_groups
+    FROM phones
+  `);
+  if (audit.incompatible || audit.duplicate_groups) {
+    console.warn("[customer-otp-preflight] requires review:", JSON.stringify(audit));
+    throw Object.assign(new Error("Legacy phone audit requires review"), { code: "CUSTOMER_PHONES_NEED_REVIEW" });
+  }
+  console.info("[customer-otp-preflight] compatible phone formats and no duplicates");
+  phase = "inspect";
   const pending = missing(additions, already);
   const ready = await ledgerReady();
   if (!pending.length && ready) {
@@ -79,15 +105,15 @@ try {
       ? (await client.query("SELECT MAX(created_at) AS latest FROM drizzle.__drizzle_migrations")).rows[0].latest
       : null;
 
-    for (const entry of journal.entries.filter(entry => entry.idx >= 7 && entry.idx <= 11)) {
+    for (const entry of journal.entries.filter(entry => entry.idx >= 7 && entry.idx <= 13)) {
       phase = entry.tag;
       const original = await readFile(new URL(entry.tag + ".sql", migrations), "utf8");
       for (let statement of original.split("--> statement-breakpoint")) {
         if (!statement.trim()) continue;
         // A deploy that previously used db:push may have columns/tables but no trigger.
-        statement = statement.replace(/\bCREATE TABLE "(commercial_team|commission_entries|account_deletion_requests)"/, 'CREATE TABLE IF NOT EXISTS "$1"')
-          .replace(/\bADD COLUMN "(whatsapp|delivery_lat|delivery_lng)"/, 'ADD COLUMN IF NOT EXISTS "$1"')
-          .replace(/\bCREATE INDEX "(commission_entries_[a-z_]+|account_deletion_contact_idx)"/, 'CREATE INDEX IF NOT EXISTS "$1"');
+        statement = statement.replace(/\bCREATE TABLE "(commercial_team|commission_entries|account_deletion_requests|customer_otp_challenges)"/, 'CREATE TABLE IF NOT EXISTS "$1"')
+          .replace(/\bADD COLUMN "(whatsapp|delivery_lat|delivery_lng|provider_otp_id)"/, 'ADD COLUMN IF NOT EXISTS "$1"')
+          .replace(/\bCREATE INDEX "(commission_entries_[a-z_]+|account_deletion_contact_idx|customer_otp_[a-z_]+)"/, 'CREATE INDEX IF NOT EXISTS "$1"');
         if (statement.includes("CREATE FUNCTION")) {
           const fn = statement.includes('CREATE FUNCTION "record_order_commissions"')
             ? "public.record_order_commissions(public.orders,timestamp without time zone)"

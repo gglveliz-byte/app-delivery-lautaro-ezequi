@@ -74,7 +74,7 @@ export async function runOrdersSimulator({ browser, baseURL, fixture = seed, art
   const details = { ...seed, ...fixture };
   const address = "Av. Simulación 100, Lautaro";
   // Reserve the local 000 prefix for synthetic numbers; no calls/messages are made.
-  const customerPhone = `000${randomInt(1000000, 10000000)}`;
+  const customerPhone = `90${randomInt(1000000, 10000000)}`;
   const contexts = [];
   const namedPages = new Map();
   const runtimeErrors = [];
@@ -101,15 +101,27 @@ export async function runOrdersSimulator({ browser, baseURL, fixture = seed, art
     await registration.getByPlaceholder("Tu apellido").fill("Simulador");
     await registration.locator('input[type="tel"]').fill(customerPhone);
     await registration.getByPlaceholder("Calle, número, colonia, ciudad").fill(address);
-    await button(registration, "Crear cuenta").click();
+    await button(registration, "Enviar código").click();
+    await registration.getByLabel("Código de WhatsApp").fill("123456");
+    await button(registration, "Verificar y crear cuenta").click();
     await route(registration, "/home");
 
     step = "ingresar con cliente desde una sesión nueva";
     const customer = await openPage("cliente", position);
     await customer.goto("/customer-login");
     await customer.locator('input[type="tel"]').fill(customerPhone);
-    await button(customer, "Entrar").click();
+    await button(customer, "Enviar código").click();
+    await customer.getByLabel("Código de WhatsApp").fill("000000");
+    await button(customer, "Verificar y entrar").click();
+    await customer.getByRole("alert").getByText(/incorrecto o venció/).waitFor();
+    assert.equal(new URL(customer.url()).pathname, "/customer-login");
+    await customer.getByLabel("Código de WhatsApp").fill("123456");
+    const verification = customer.waitForRequest(req => req.method() === "POST" && req.url().includes("/api/trpc/customer.login"));
+    await button(customer, "Verificar y entrar").click();
     await route(customer, "/home");
+    const validProof = (await verification).postDataJSON();
+    const sameCode = await customer.request.post(new URL("/api/trpc/customer.login", baseURL).href, {data: validProof});
+    assert.equal(sameCode.status(), 400, "Un código no inicia otra sesión después de consumirse");
 
     step = "ingresar con comercio y repartidor";
     const merchant = await openPage("comercio");

@@ -2,7 +2,9 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, User, MapPin, Navigation } from "lucide-react";
 import { useCustomerSession } from "@/hooks/useCustomerSession";
-import { registerCustomer } from "@/hooks/useDeliveryData";
+import { trpc } from "@/providers/trpc";
+import { customerOtpError, useCustomerOtp } from "@/hooks/useCustomerOtp";
+import CustomerOtpField from "@/components/CustomerOtpField";
 import PhoneInput from "@/components/PhoneInput";
 
 async function getAddressFromCoords(lat: number, lng: number): Promise<string> {
@@ -48,29 +50,32 @@ export default function Register() {
     }
   };
 
+  const otp = useCustomerOtp("register");
+  const registration = trpc.customer.register.useMutation();
+  async function sendCode() {
+    setError("");
+    setLoading(true);
+    try { setError(await otp.send(form.phone) ?? ""); }
+    finally { setLoading(false); }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
-    if (!form.firstName || !form.lastName || !form.phone || !form.address) {
+    if (loading) return;
+    if (!form.firstName.trim() || !form.lastName.trim() || !form.phone.trim() || !form.address.trim()) {
       setError("Todos los campos son obligatorios");
       return;
     }
+    if (!otp.challenge) { await sendCode(); return; }
+    setError("");
     setLoading(true);
     try {
-      const result: any = await registerCustomer(form);
-      if (result.success && result.customer) {
-        login(result.customer);
-        localStorage.setItem("qs_session", JSON.stringify({ role: "customer", ts: Date.now() }));
-        navigate("/home");
-      } else {
-        setError(result?.message || "Error al registrar");
-      }
-    } catch (e) {
-      console.error("[register] Error:", e);
-      setError("Error de conexión. Intenta de nuevo.");
-    } finally {
-      setLoading(false);
-    }
+      const result = await registration.mutateAsync({ ...form, phone: otp.challenge.phone, challengeId: otp.challenge.challengeId, code: otp.code });
+      login(result.customer);
+      localStorage.setItem("qs_session", JSON.stringify({ role: "customer", ts: Date.now() }));
+      navigate("/home");
+    } catch (err) { setError(customerOtpError(err)); }
+    finally { setLoading(false); }
   };
 
   return (
@@ -91,7 +96,7 @@ export default function Register() {
       <div className="px-4 -mt-4">
         <div className="bg-white rounded-2xl card-shadow p-6">
           {error && (
-            <div className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded-lg">{error}</div>
+            <div role="alert" className="mb-4 p-3 bg-red-50 text-red-600 text-sm rounded-lg">{error}</div>
           )}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
@@ -122,10 +127,10 @@ export default function Register() {
               </div>
             </div>
 
-            <PhoneInput
-              value={form.phone}
-              onChange={(v) => setForm({ ...form, phone: v })}
-            />
+            {otp.challenge
+              ? <CustomerOtpField phone={otp.challenge.phone} retryAt={otp.challenge.retryAt} code={otp.code} onCode={otp.setCode}
+                  onResend={() => void sendCode()} onChangeNumber={() => { otp.reset(); setError(""); }} busy={loading} />
+              : <PhoneInput value={form.phone} defaultCountry="CL" onChange={(phone) => setForm({ ...form, phone })} />}
 
             <div>
               <label className="text-sm font-medium text-gray-700 mb-1 block">Dirección principal</label>
@@ -155,7 +160,7 @@ export default function Register() {
               disabled={loading}
               className="w-full h-12 bg-[#2E7D32] text-white font-medium rounded-xl hover:bg-[#1B5E20] active:scale-[0.98] transition-all disabled:opacity-50 touch-target mt-6"
             >
-              {loading ? "Registrando..." : "Crear cuenta"}
+              {loading ? "Un momento…" : otp.challenge ? "Verificar y crear cuenta" : "Enviar código"}
             </button>
 
             <p className="text-center text-[11px] text-gray-500 mt-3 leading-snug">

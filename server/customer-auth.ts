@@ -7,12 +7,14 @@ import { getSessionCookieOptions } from "./lib/cookies";
 
 const JWT_ALG = "HS256";
 const ACCESS_EXPIRY = "15 minutes";
-const REFRESH_EXPIRY = "10 years";
+const REFRESH_EXPIRY = "30 days";
+// Invalidate sessions minted before phone ownership was verified.
+const CUSTOMER_OTP_AUTH = "customer-otp-v1";
 
 export async function signCustomerTokens(customerId: number) {
   const secret = new TextEncoder().encode(env.appSecret);
-  const accessPayload = { customerId, type: "access" };
-  const refreshPayload = { customerId, type: "refresh", jti: crypto.randomUUID() };
+  const accessPayload = { customerId, type: "access", auth: CUSTOMER_OTP_AUTH };
+  const refreshPayload = { customerId, type: "refresh", auth: CUSTOMER_OTP_AUTH, jti: crypto.randomUUID() };
 
   const [access, refresh] = await Promise.all([
     new jose.SignJWT(accessPayload)
@@ -33,7 +35,7 @@ export async function verifyAccessToken(token: string): Promise<number | null> {
   const secret = new TextEncoder().encode(env.appSecret);
   try {
     const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "access") return null;
+    if (payload.type !== "access" || payload.auth !== CUSTOMER_OTP_AUTH) return null;
     return payload.customerId as number;
   } catch {
     return null;
@@ -44,7 +46,7 @@ export async function verifyRefreshToken(token: string): Promise<number | null> 
   const secret = new TextEncoder().encode(env.appSecret);
   try {
     const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "refresh") return null;
+    if (payload.type !== "refresh" || payload.auth !== CUSTOMER_OTP_AUTH) return null;
     return payload.customerId as number;
   } catch {
     return null;
@@ -78,7 +80,7 @@ export async function setCustomerCookies(resHeaders: Headers, reqHeaders: Header
   }));
   resHeaders.append("Set-Cookie", serializeCookie("refresh_token", tokens.refresh, {
     ...cookieOpts,
-    maxAge: 10 * 365 * 24 * 60 * 60,
+    maxAge: 30 * 24 * 60 * 60,
     path: "/",
     httpOnly: true,
     sameSite: "None",

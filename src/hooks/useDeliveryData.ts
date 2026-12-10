@@ -310,10 +310,6 @@ export function useSendChatMessage(orderId: number) {
 }
 
 // ========== CUSTOMER ==========
-export function registerCustomer(input: any): Promise<any> {
-  return trpcMutate<any>("customer.register", input);
-}
-
 export function useUpdateCustomerProfile() {
   return useMutation({
     mutationFn: (input: any) => trpcMutate<any>("customer.update", input),
