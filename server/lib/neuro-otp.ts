@@ -63,18 +63,53 @@ export async function listNeuroOtpNumbers() {
   return rows;
 }
 
-function knownSenderFailure(status: number, result: Record<string, unknown> | null) {
-  if (!result || ![400, 404].includes(status)) return false;
-  const error = responseObject.safeParse(result.error);
-  const code = typeof result.code === "string" ? result.code : result.error_code ?? (error.success ? error.data.code : result.error);
+const sendRejections = {
+  NO_PHONE_NUMBER: "NeuroAPI no encontró una línea activa para este envío.",
+  TEMPLATES_NOT_APPROVED: "NeuroAPI indica que la plantilla de Meta aún no está aprobada.",
+  SENDER_NOT_FOUND: "NeuroAPI no reconoce la línea solicitada para este envío.",
+  OTP_API_KEY_MISSING: "Falta una clave OTP válida en Render.",
+  OTP_API_KEY_INVALID: "NeuroAPI rechazó la clave OTP configurada.",
+  SUBSCRIPTION_REQUIRED: "NeuroAPI solicita una suscripción OTP activa.",
+  QUOTA_EXCEEDED: "NeuroAPI indica que no queda saldo de envíos.",
+  RATE_LIMIT_OTP_SEND: "NeuroAPI frenó temporalmente los envíos.",
+} as const;
+type SendRejection = keyof typeof sendRejections;
+const uncertain = "NeuroAPI no confirmó el envío. Revisa el historial del proveedor antes de intentar otra vez.";
+function readProviderCode(result: Record<string, unknown> | null) {
+  const nested = responseObject.safeParse(result?.error);
+  return typeof result?.code === "string" ? result.code :
+    result?.error_code ?? (nested.success ? nested.data.code : result?.error);
+}
+function isDocumentedRejection(code: unknown): code is SendRejection {
+  return typeof code === "string" && Object.hasOwn(sendRejections, code);
+}
+function knownSenderFailure(code: unknown) {
   return code === "NO_PHONE_NUMBER" || code === "TEMPLATES_NOT_APPROVED" || code === "SENDER_NOT_FOUND";
+}
+export class NeuroOtpSendError extends TRPCError {
+  constructor(readonly reason: SendRejection | "UNCONFIRMED") {
+    super({ code: reason === "RATE_LIMIT_OTP_SEND" ? "TOO_MANY_REQUESTS" : "SERVICE_UNAVAILABLE",
+      message: reason === "UNCONFIRMED" ? uncertain : sendRejections[reason] });
+  }
+}
+export async function readNeuroOtpStatus(id: string) {
+  if (!uuid.safeParse(id).success) return null;
+  const { result, ok } = await request("/api/v1/otp/status/" + id);
+  const data = responseObject.safeParse(result?.data);
+  const state = z.enum(["sent", "pending", "delivered", "verified", "expired", "failed"]).safeParse(data.success ? data.data.status : null);
+  return ok && result?.success === true && state.success ? state.data : null;
 }
 
 async function sendOnce(phone: string, from: string) {
-  const { ok, status, result } = await request("/api/v1/otp/send", { to: phone.slice(1), from, length: 6, expiry: 5 });
-  if (knownSenderFailure(status, result)) return { unavailable: true as const };
+  const { ok, status, result } = await request("/api/v1/otp/send", { to: phone.slice(1), from, length: 6, expiry: 5 })
+    .catch(() => { throw new NeuroOtpSendError("UNCONFIRMED"); });
+  const code = readProviderCode(result);
+  if ([400, 404].includes(status) && isDocumentedRejection(code) && knownSenderFailure(code)) {
+    return { unavailable: true as const, code };
+  }
+  if (status >= 400 && status < 500 && isDocumentedRejection(code)) throw new NeuroOtpSendError(code);
   const data = responseObject.safeParse(result?.data);
-  if (!ok || result?.success !== true || !data.success) throw failure();
+  if (!ok || result?.success !== true || !data.success) throw new NeuroOtpSendError("UNCONFIRMED");
   const modern = uuid.safeParse(data.data.otp_id);
   if (modern.success && (data.data.status === "sent" || data.data.status === undefined)) {
     return { unavailable: false as const, providerOtpId: modern.data };
@@ -83,7 +118,7 @@ async function sendOnce(phone: string, from: string) {
   if (legacy.success && typeof data.data.expires_in_minutes === "number") {
     return { unavailable: false as const, providerOtpId: null };
   }
-  throw failure();
+  throw new NeuroOtpSendError("UNCONFIRMED");
 }
 
 export async function sendNeuroOtp(phone: string, ownId: string | null) {
@@ -98,8 +133,9 @@ export async function sendNeuroOtp(phone: string, ownId: string | null) {
   if (candidate) {
     const shared = await sendOnce(phone, "system");
     if (!shared.unavailable) return shared.providerOtpId;
+    throw new NeuroOtpSendError(shared.code);
   }
-  throw failure();
+  throw new NeuroOtpSendError(first.code);
 }
 
 export async function verifyNeuroOtp(phone: string, code: string, providerOtpId: string | null) {

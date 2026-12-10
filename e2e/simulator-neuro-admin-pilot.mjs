@@ -33,6 +33,7 @@ export async function runNeuroAdminPilot({ browser, baseURL, accounts, evidence 
     await page.getByRole("button", { name: "Enviar código de prueba" }).click();
     const id = (await (await start).json()).result.data.json.id;
     await page.getByText(/NeuroAPI aceptó el envío/).waitFor();
+    await page.getByText(/Estado de NeuroAPI: sent/).waitFor();
     assert.equal((await api("neuroConnector.sendPilot", { phone })).status(), 429);
     assert.equal((await api("admin.updateSetting", { key: "neuro_otp_admin_pilot", value: "" })).status(), 400);
     await page.getByLabel("Código recibido").fill("000000");

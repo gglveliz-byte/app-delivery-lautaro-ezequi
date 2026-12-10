@@ -118,6 +118,11 @@ async function startOtpStub(key) {
     if (req.method === "GET" && req.url === "/api/v1/otp/numbers") {
       return reply(200, { success: true, data: linked ? [own, shared] : [shared] });
     }
+    if (req.method === "GET" && req.url.startsWith("/api/v1/otp/status/")) {
+      return pending.has(req.url.split("/").at(-1))
+        ? reply(200, { success: true, data: { status: "sent" } })
+        : reply(404, { success: false });
+    }
     if (req.method !== "POST") return reply(405, { success: false });
     try {
       const body = JSON.parse(await new Promise((resolve, reject) => {

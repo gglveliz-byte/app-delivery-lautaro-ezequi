@@ -6,7 +6,7 @@ import { appSettings } from "@db/schema";
 import { adminQuery, createRouter } from "./middleware";
 import { getDb } from "./queries/connection";
 import { env } from "./lib/env";
-import { createNeuroOtpSession, isOwnOtpNumber, isReadyOtpNumber, listNeuroOtpNumbers, neuroOtpConfigured, sendNeuroOtp, verifyNeuroOtp } from "./lib/neuro-otp";
+import { createNeuroOtpSession, isOwnOtpNumber, isReadyOtpNumber, listNeuroOtpNumbers, neuroOtpConfigured, NeuroOtpSendError, readNeuroOtpStatus, sendNeuroOtp, verifyNeuroOtp } from "./lib/neuro-otp";
 import { getOtpSenderId, getSetting, otpSenderKey, otpSignupKey, parsePending, senderIdSchema } from "./neuro-connector-settings";
 
 const pilotKey = "neuro_otp_admin_pilot";
@@ -16,6 +16,7 @@ const pilotProof = z.object({
   id: z.string().uuid(), adminId: z.number().int(), phoneHash: z.string(),
   sentAt: z.number(), attempts: z.number().int(), accepted: z.boolean(),
   closed: z.boolean(), providerId: z.string().uuid().nullable(),
+  failureReason: z.string().max(64).optional(),
 });
 type PilotProof = z.infer<typeof pilotProof>;
 const phoneHash = (phone: string) => createHmac("sha256", env.appSecret).update("admin-neuro-pilot:" + phone).digest("hex");
@@ -66,6 +67,16 @@ export const neuroConnectorRouter = createRouter({
     };
   }),
 
+  pilotStatus: adminQuery.query(async ({ ctx }) => {
+    ctx.resHeaders.set("Cache-Control", "no-store");
+    const attempt = parsePilot(await getSetting(pilotKey));
+    if (!attempt || attempt.adminId !== ctx.admin.id) return null;
+    const providerStatus = attempt.providerId
+      ? await readNeuroOtpStatus(attempt.providerId).catch(() => null)
+      : null;
+    return { time: attempt.sentAt, accepted: attempt.accepted, providerStatus, failureReason: attempt.failureReason ?? null };
+  }),
+
   sendPilot: adminQuery.input(z.object({ phone: pilotPhone })).mutation(async ({ ctx, input }) => {
     guardOtpOrigin(ctx.req);
     ctx.resHeaders.set("Cache-Control", "no-store");
@@ -88,7 +99,14 @@ export const neuroConnectorRouter = createRouter({
         target: appSettings.key, set: { value: pending, updatedAt: new Date() },
       });
     });
-    const providerId = await sendNeuroOtp(input.phone, null);
+    const providerId = await sendNeuroOtp(input.phone, null).catch(async error => {
+      const safeError = error instanceof NeuroOtpSendError ? error : new NeuroOtpSendError("UNCONFIRMED");
+      console.warn("[neuro-otp] pilot send outcome:", safeError.reason);
+      await db.update(appSettings)
+        .set({ value: JSON.stringify({ ...proof, failureReason: safeError.reason }), updatedAt: new Date() })
+        .where(and(eq(appSettings.key, pilotKey), eq(appSettings.value, pending)));
+      throw safeError;
+    });
     const [saved] = await db.update(appSettings)
       .set({ value: JSON.stringify({ ...proof, accepted: true, providerId }), updatedAt: new Date() })
       .where(and(eq(appSettings.key, pilotKey), eq(appSettings.value, pending))).returning({ id: appSettings.id });

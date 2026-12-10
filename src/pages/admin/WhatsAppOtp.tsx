@@ -21,7 +21,10 @@ export default function WhatsAppOtp() {
   const start = trpc.neuroConnector.start.useMutation();
   const select = trpc.neuroConnector.select.useMutation();
   const finish = trpc.neuroConnector.finish.useMutation();
-  const sendPilot = trpc.neuroConnector.sendPilot.useMutation();
+  const pilotStatus = trpc.neuroConnector.pilotStatus.useQuery();
+  const sendPilot = trpc.neuroConnector.sendPilot.useMutation({
+    onSettled: () => { void pilotStatus.refetch(); },
+  });
   const verifyPilot = trpc.neuroConnector.verifyPilot.useMutation();
   const [testPhone, setTestPhone] = useState("");
   const [testCode, setTestCode] = useState("");
@@ -82,7 +85,7 @@ export default function WhatsAppOtp() {
   }, [nonce, finishNow, setParams, utils.neuroConnector.status]);
 
   async function refresh() {
-    if (!nonce) { await status.refetch(); return; }
+    if (!nonce) { await Promise.all([status.refetch(), pilotStatus.refetch()]); return; }
     try {
       const result = await finishNow({ nonce });
       setNotice(result.state === "connected"
@@ -146,6 +149,11 @@ export default function WhatsAppOtp() {
             <button disabled={testing || testCode.length !== 6} className={button + " block"}>Verificar código</button>
           </form>}
           {testNotice && <p role="status" className="text-sm">{testNotice}</p>}
+          {pilotStatus.data && <p className="text-xs text-gray-600">
+            Último envío: {pilotStatus.data.accepted ? "NeuroAPI lo aceptó" : "sin confirmación de envío"}
+            {pilotStatus.data.providerStatus && <> · Estado de NeuroAPI: {pilotStatus.data.providerStatus}</>}
+            {pilotStatus.data.failureReason && <> · Motivo: {pilotStatus.data.failureReason}</>}
+          </p>}
         </section>
         <section className="space-y-3 rounded-xl border bg-white p-4">
           <h2 className="font-bold">Tu línea</h2>
