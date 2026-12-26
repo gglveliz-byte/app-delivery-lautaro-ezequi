@@ -1,0 +1,118 @@
+name: iOS TestFlight
+
+# Compila la web, sincroniza Capacitor, archiva la app iOS con firma automática
+# (App Store Connect API key) y la sube a App Store Connect / TestFlight.
+#
+# Secrets necesarios (Settings > Secrets and variables > Actions):
+#   APPLE_TEAM_ID  -> Team ID de 10 caracteres del Apple Developer Program
+#   ASC_KEY_ID     -> Key ID de la llave de App Store Connect API
+#   ASC_ISSUER_ID  -> Issuer ID de la llave de App Store Connect API
+#   ASC_KEY_P8     -> contenido completo del archivo AuthKey_XXXX.p8
+on:
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: "Versión visible (CFBundleShortVersionString), por ejemplo 1.0.0"
+        required: true
+        default: "1.0.0"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    name: Compilar y subir a TestFlight
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Verificar Xcode y credenciales
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Falta el secret $name en el repositorio"
+              exit 1
+            fi
+          done
+
+      - name: Instalar dependencias y compilar la web
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+
+      - name: Sincronizar Capacitor iOS
+        run: npx cap sync ios
+
+      - name: Escribir llave de App Store Connect
+        run: |
+          set -euo pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          if ! grep -q "BEGIN PRIVATE KEY" "$KEY_PATH"; then
+            echo "::error::ASC_KEY_P8 no parece ser el archivo .p8 completo"
+            exit 1
+          fi
+          echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Archivar la app (Release)
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/YaLlega.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            MARKETING_VERSION="${{ inputs.marketing_version }}"
+
+      - name: Exportar y subir a App Store Connect
+        run: |
+          set -euo pipefail
+          sed "s/__APPLE_TEAM_ID__/${APPLE_TEAM_ID}/g" ios/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/YaLlega.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          ls -la "$RUNNER_TEMP/export"
+
+      - name: Guardar IPA de la ejecución
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ya-Llega-iOS-${{ github.run_number }}
+          path: ${{ runner.temp }}/export/*.ipa
+          if-no-files-found: ignore
+          retention-days: 7
