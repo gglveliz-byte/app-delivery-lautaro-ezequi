@@ -1,13 +1,22 @@
 name: iOS TestFlight
 
-# Compila la web, sincroniza Capacitor, archiva la app iOS con firma automática
-# (App Store Connect API key) y la sube a App Store Connect / TestFlight.
+# Compila la web, sincroniza Capacitor, archiva la app con firma manual
+# (certificado Apple Distribution + perfil App Store creados vía App Store
+# Connect API) y la sube a App Store Connect / TestFlight.
 #
 # Secrets necesarios (Settings > Secrets and variables > Actions):
-#   APPLE_TEAM_ID  -> Team ID de 10 caracteres del Apple Developer Program
-#   ASC_KEY_ID     -> Key ID de la llave de App Store Connect API
-#   ASC_ISSUER_ID  -> Issuer ID de la llave de App Store Connect API
-#   ASC_KEY_P8     -> contenido completo del archivo AuthKey_XXXX.p8
+#   APPLE_TEAM_ID           -> Team ID de 10 caracteres del Apple Developer Program
+#   ASC_KEY_ID              -> Key ID de la llave de App Store Connect API (rol Admin)
+#   ASC_ISSUER_ID           -> Issuer ID de la llave de App Store Connect API
+#   ASC_KEY_P8              -> contenido completo del archivo AuthKey_XXXX.p8
+#   IOS_DIST_P12_BASE64     -> .p12 (certificado Apple Distribution + llave privada) en base64
+#   IOS_DIST_P12_PASSWORD   -> contraseña del .p12
+#   IOS_PROFILE_BASE64      -> perfil App Store "Ya Llega App Store CI" (.mobileprovision) en base64
+#
+# Por qué firma manual: Xcode 26, al archivar con firma automática, busca un
+# perfil de desarrollo; un equipo nuevo sin dispositivos registrados no puede
+# generarlo. Con el perfil IOS_APP_STORE preregistrado no hace falta un Mac
+# ni un iPhone conectado.
 on:
   workflow_dispatch:
     inputs:
@@ -35,6 +44,9 @@ jobs:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      IOS_DIST_P12_BASE64: ${{ secrets.IOS_DIST_P12_BASE64 }}
+      IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+      IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
@@ -49,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
-          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 IOS_DIST_P12_BASE64 IOS_DIST_P12_PASSWORD IOS_PROFILE_BASE64; do
             if [ -z "${!name}" ]; then
               echo "::error::Falta el secret $name en el repositorio"
               exit 1
@@ -77,7 +89,23 @@ jobs:
           fi
           echo "KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
 
-      - name: Archivar la app (Release)
+      - name: Instalar certificado y perfil App Store
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "$IOS_DIST_P12_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$IOS_DIST_P12_PASSWORD" "$KEYCHAIN_PATH"
+          printf '%s' "$IOS_DIST_P12_BASE64" | base64 -D > "$RUNNER_TEMP/distribution.p12"
+          security import "$RUNNER_TEMP/distribution.p12" -P "$IOS_DIST_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$IOS_DIST_P12_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          printf '%s' "$IOS_PROFILE_BASE64" | base64 -D > "$HOME/Library/MobileDevice/Provisioning Profiles/edd9cef7-36c7-4004-bc73-70fc18a915f3.mobileprovision"
+
+      - name: Archivar la app (Release, firma manual)
         run: |
           set -euo pipefail
           xcodebuild archive \
@@ -86,13 +114,10 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/YaLlega.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY_PATH" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="Ya Llega App Store CI" \
             CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
             MARKETING_VERSION="${{ inputs.marketing_version }}"
 
@@ -104,7 +129,6 @@ jobs:
             -archivePath "$RUNNER_TEMP/YaLlega.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
