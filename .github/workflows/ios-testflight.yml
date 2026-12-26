@@ -132,7 +132,6 @@ jobs:
             -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-          ls -la "$RUNNER_TEMP/export"
 
       - name: Guardar IPA de la ejecución
         if: always()
