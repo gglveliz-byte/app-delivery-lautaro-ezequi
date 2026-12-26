@@ -9,7 +9,7 @@
 - **Publicación:** automática después de la aprobación (`AFTER_APPROVAL`).
 - **App Store Connect app ID:** `6852565083`; **Bundle ID:** `com.yallega.app`; **SKU:** `YALLEGA-IOS-001`.
 - **Cuenta:** Apple Developer Program Individual, Team ID `6BRS6467N6`.
-- **Precio:** gratis ($0.00), disponible inicialmente solo en **Ecuador**.
+- **Precio:** gratis ($0.00), disponible al publicarse en **Ecuador y Argentina**.
 - **Categorías:** Food & Drink (principal) / Shopping (secundaria).
 - **Privacidad de la app:** respuestas publicadas; 11 tipos de datos declarados, vinculados al usuario, usados para funcionalidad de la app, sin seguimiento.
 - **Clasificación por edades:** cuestionario completado (chat, contenido generado por usuarios y ubicación compartida declarados). El resultado se muestra en la ficha de App Store Connect.
@@ -44,7 +44,7 @@
 - **Push en iOS no funcional:** el cliente obtiene el token APNs, pero el servidor (`server/lib/firebase.ts`) solo envía por FCM. Falta una llave APNs de Apple (Key ID, Team ID, `.p8`) en variables de Render e implementar el envío directo por APNs.
 - **Regla 4.2 (Minimum Functionality):** la app es una WebView con `server.url` a Render. Apple puede considerar que es una web empaquetada. Si lo objeta, hay que empaquetar el frontend en la app y mantener el backend en Render, o reforzar funciones nativas y explicar en Review Notes.
 - **Demo de cliente:** no hay un camino de OTP controlado para el revisor; solo la cuenta demo de comercio. Si Apple lo pide, agregar una cuenta de cliente reviewer con código controlado y seguro (sin afectar cuentas reales).
-- **Disponibilidad:** limitada a Ecuador para evitar por ahora el trámite de trader de la DSA de la UE. Se puede ampliar después.
+- **Disponibilidad:** Ecuador y Argentina, ambos como «Disponible al publicarse la app». Se confirmó el 26-dic-2026 después de corregir la selección inicial que solo incluía Ecuador. Los 173 países o regiones restantes quedan no disponibles por ahora.
 - **Actualización de SDK:** a partir de abril de 2027 Apple exigirá compilar con Xcode 27 / SDK iOS 27. Antes de esa fecha hay que actualizar el runner y regenerar el build.
 - **Credenciales locales:** `.gh-tools/` contiene tokens, cookies temporales y credenciales de la cuenta demo; está fuera de Git y no debe compartirse ni subirse.
 
