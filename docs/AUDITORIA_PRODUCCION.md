@@ -21,6 +21,7 @@ Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **en curso, no cerrada
 8. **Limpieza de producción.** El comercio “Ya Llega Demo” pasó a `pending`: ya no aparece en el catálogo público, pero la cuenta de revisión sigue entrando y ve sus tres productos. La cuenta demo no tiene privilegios de administración.
 9. **Pruebas nuevas.** 16 archivos y 57 pruebas en verde, incluidas integración real con base desechable: chat, throttle de login, privilegios de comercio, catálogo, pagos, comisiones, preparación multi-comercio, matemática de pedidos y finanzas. El simulador completo volvió a pasar 43/43 tras los cambios.
 10. **Contadores del panel admin.** PostgreSQL devuelve `COUNT(*)` como texto; `totalDrivers` se estaba concatenando (`"0" + "4" = "04"`). Ahora todos los contadores del dashboard se convierten a número. Verificado en producción tras el despliegue: `totalDrivers = 4`, `totalOrders = 48` (números).
+11. **Tipografía y CSP.** El HTML pedía Outfit a Google Fonts pero el CSP bloqueaba el CSS y las fuentes, generando errores en consola y usando una tipografía de reemplazo. El CSP ahora permite `fonts.googleapis.com` para estilos y `fonts.gstatic.com` para fuentes; comprobado en producción que Outfit carga y ya no hay errores CSP.
 
 ## Smoke real en producción después del despliegue
 
