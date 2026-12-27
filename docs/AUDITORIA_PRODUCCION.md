@@ -40,6 +40,8 @@ Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **en curso, no cerrada
 - El pedido real #49 recorrió **creado → preparando → listo → repartido → en camino → entregado** por las APIs reales de producción. Total calculado: `4.50 + 1500.00 = 1504.50` (el precio de envío global estaba en 1500; los productos demo eran de 4.50). El pedido generó 1 fila de ganancia del repartidor, 2 de comisiones, 7 de historial y 1 de items.
 - Al terminar se eliminaron **pedido, items, historial, comisiones, ganancias, cliente QA y repartidor QA**; la base confirmó conteo 0 en todas las tablas y el comercio demo quedó `pending`. No se cobró ni se movió dinero real.
 - No se usó OTP real: la sesión de cliente QA se firmó con el secreto de la app exclusivamente para esta prueba controlada. Es distinto de un cliente real que entra por OTP de WhatsApp.
+- **Registro real por OTP:** se completó el formulario de producción con el número ecuatoriano autorizado por el dueño; NeuroAPI envió el código por WhatsApp, el dueño lo pasó, se verificó en la UI y la cuenta real (customer id 17) entró a `/home`. Esa cuenta queda registrada porque es el número de prueba del dueño.
+- **Compra real por UI, transferencia y GPS:** la cuenta OTP navegó Home → búsqueda → comercio demo → carrito → checkout. Eligió **Transferencia**, usó **Ubicación actual** (GPS), confirmó el pedido #50 y abrió el seguimiento. El mapa renderizó con Leaflet y **14 respuestas HTTP 200 de `tile.openstreetmap.org`**, sin errores JS ni 5xx. Luego se completó por las APIs reales: preparando → listo → retirado → en camino → entregado. La UI mostró el estado en camino, el repartidor QA y el mapa. Contabilidad: 1 earning, 2 commissions, 7 history, 1 item. El pedido y el repartidor QA se eliminaron y el comercio demo volvió a `pending`.
 
 ## Verificación APNs
 
@@ -49,7 +51,6 @@ Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **en curso, no cerrada
 ## Pendientes para cerrar la auditoría
 
 - **Lint:** quedan ~344 errores históricos, sobre todo `any`, escapes y silencios de error; no se deben ocultar con supresiones globales.
-- **Pruebas de escritura en producción:** el pedido QA técnico ya se completó y se limpió. Falta, si se quiere validar el flujo completo externo, un número real controlado por el dueño para recibir un OTP de WhatsApp.
 - **Notificaciones iOS:** la llave APNs y las variables en Render ya están configuradas; la autenticación con Apple fue validada. Falta una prueba de entrega a un iPhone real (no hay ningún token iOS registrado todavía), y verificar el comportamiento de la app en ese dispositivo.
 - **Revisión manual completa de UX:** el simulador cubre 43 recorridos, pero no todos los archivos/estados. Queda la pasada final de cada página a 320–1440 px y de estados lentos/error, además de brechas de accesibilidad y copy.
 - **App Review:** sigue pendiente. La app cargada en App Store es la web remota, por lo que los fixes ya desplegados los verá el revisor.
