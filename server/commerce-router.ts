@@ -90,7 +90,6 @@ export const commerceRouter = createRouter({
         coverImage: z.string().optional(),
         minOrder: z.string().optional(),
         deliveryTime: z.string().optional(),
-        status: z.enum(["active", "inactive", "suspended", "pending"]).optional(),
         isOpen: z.enum(["open", "closed"]).optional(),
         openHours: z.string().optional(),
         lat: z.string().optional(),
@@ -104,7 +103,7 @@ export const commerceRouter = createRouter({
       // Verificación estricta de propiedad anti-IDOR
       const existing = await db.select().from(commerces).where(eq(commerces.id, id));
       if (!existing[0] || existing[0].merchantUserId !== ctx.merchant.id) {
-        throw new Error("No tienes autorización para modificar este comercio");
+        throw new TRPCError({ code: "FORBIDDEN", message: "No tienes autorización para modificar este comercio" });
       }
 
       const updateData: Record<string, any> = {};
@@ -128,7 +127,7 @@ export const commerceRouter = createRouter({
 
       // Verificación estricta de propiedad anti-IDOR
       if (commerce[0].merchantUserId !== ctx.merchant.id) {
-        throw new Error("No tienes autorización para alterar el estado de este comercio");
+        throw new TRPCError({ code: "FORBIDDEN", message: "No tienes autorización para alterar el estado de este comercio" });
       }
 
       const newStatus = commerce[0].isOpen === "open" ? "closed" : "open";

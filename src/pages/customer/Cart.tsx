@@ -17,6 +17,7 @@ import {
 import { useCart } from "@/hooks/useCart";
 import { useCustomerSession } from "@/hooks/useCustomerSession";
 import { useCreateOrder, usePublicSettings, useCommerces } from "@/hooks/useDeliveryData";
+import { lineTotalCents, moneyToCents } from "@contracts/money";
 
 export default function Cart() {
   const navigate = useNavigate();
@@ -42,11 +43,15 @@ export default function Cart() {
   const settings = usePublicSettings();
   const { data: commerces, loading: loadingCommerces } = useCommerces();
 
-  const configuredFee = Number.parseFloat(settings.delivery_fee || "");
-  const deliveryFee = Number.isFinite(configuredFee) && configuredFee >= 0
-    ? Math.round(configuredFee * 100) / 100
-    : 2.5;
-  const total = (subtotal + deliveryFee).toFixed(2);
+  let deliveryFeeCents = 250;
+  if (settings.delivery_fee) {
+    try {
+      const parsed = moneyToCents(settings.delivery_fee);
+      if (parsed >= 0) deliveryFeeCents = parsed;
+    } catch {}
+  }
+  const deliveryFee = deliveryFeeCents / 100;
+  const total = ((Math.round(subtotal * 100) + deliveryFeeCents) / 100).toFixed(2);
 
   const grouped = getItemsByCommerce();
 
@@ -213,7 +218,7 @@ export default function Cart() {
                     </div>
                     <div className="flex items-center justify-between mt-2.5">
                       <span className="text-sm font-bold text-[#2E7D32]">
-                        ${(parseFloat(item.price) * item.quantity).toFixed(2)}
+                        ${(lineTotalCents(item.price, item.quantity) / 100).toFixed(2)}
                       </span>
                       <div className="flex items-center gap-2">
                         <button

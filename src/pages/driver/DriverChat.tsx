@@ -45,19 +45,16 @@ export default function DriverChat() {
   }, [messages]);
 
   useEffect(() => {
-    if (orderId && driverSession) {
-      trpcMutate("chat.markAsRead", { orderId: Number(orderId), readerType: "driver" }).catch(() => {});
+    if (orderId) {
+      trpcMutate("chat.markAsRead", { orderId: Number(orderId) }).catch(() => {});
     }
-  }, [orderId, driverSession]);
+  }, [orderId]);
 
   const handleSend = async (msg: string) => {
     if (!msg.trim() || !driverSession) return;
     try {
       await sendChat.mutateAsync({
         orderId: Number(orderId),
-        senderType: "driver",
-        senderId: driverSession.id,
-        senderName: driverSession.name || "Conductor",
         message: msg.trim(),
       });
       setText("");

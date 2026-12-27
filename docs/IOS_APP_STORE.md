@@ -25,7 +25,7 @@
 ## Cuenta demo para App Review
 
 - **Email:** `apple-review@yallega.app` · el **password** está únicamente en App Review Information de App Store Connect y en el archivo local no versionado `.gh-tools/reviewer-demo.json`.
-- Es una cuenta **solo de comercio** (usuario id 127), asociada al comercio **“Ya Llega Demo”** (id 15), activo, ubicado en Quito.
+- Es una cuenta **solo de comercio** (usuario id 127), asociada al comercio **“Ya Llega Demo”** (id 15), ubicado en Quito. El comercio está en estado `pending` (no visible en el catálogo público); el dueño sigue viendo su catálogo al iniciar sesión.
 - Tiene tres productos marcados “(demo)”: café, sándwich y jugo. Se crearon solo para mostrar el panel de comercio.
 - **Cómo ingresar:** pantalla de bienvenida → «¿Eres comercio o repartidor? Ingresa aquí» → pestaña **Email** → email y contraseña demo. Abre el panel del comercio con Inicio, Pedidos, Productos, Resumen y Perfil.
 - El registro/ingreso de clientes usa OTP por WhatsApp a un número real y no tiene contraseña. Por eso la revisión usa el acceso por email de comercios. Si Apple pide probar el flujo de cliente, hay que agregar una cuenta de cliente reviewer y una verificación de código controlada.

@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
+import { lineTotalCents } from "@contracts/money";
 
 export interface CartItem {
   productId: number;
@@ -84,7 +85,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const totalItems = items.reduce((sum, i) => sum + i.quantity, 0);
-  const subtotal = items.reduce((sum, i) => sum + parseFloat(i.price) * i.quantity, 0);
+  const subtotal = items.reduce((sum, i) => sum + lineTotalCents(i.price, i.quantity), 0) / 100;
 
   const getItemsByCommerce = useCallback(() => {
     const grouped: Record<number, { commerceName: string; items: CartItem[] }> = {};

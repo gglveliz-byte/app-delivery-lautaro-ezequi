@@ -73,7 +73,7 @@ export default function CustomerLogin() {
             {otp.challenge
               ? <CustomerOtpField phone={otp.challenge.phone} retryAt={otp.challenge.retryAt} code={otp.code} onCode={otp.setCode}
                   onResend={() => void sendCode()} onChangeNumber={changeNumber} busy={loading} />
-              : <PhoneInput value={phone} defaultCountry="CL" onChange={setPhone} />}
+              : <PhoneInput value={phone} onChange={setPhone} />}
 
             <button
               type="submit"

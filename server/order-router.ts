@@ -8,6 +8,7 @@ import { eq, and, desc, sql, inArray } from "drizzle-orm";
 import { emit } from "./events";
 import { markOrderCommerceReady } from "./order-readiness";
 import { orderForParticipants, newOrderPayment, needsLegacyTransferApproval } from "./order-payment";
+import { lineTotalCents, moneyToCents, percentOfCents } from "@contracts/money";
 
 export const orderRouter = createRouter({
   create: customerQuery
@@ -18,7 +19,7 @@ export const orderRouter = createRouter({
           z.object({
             productId: z.number(),
             commerceId: z.number(),
-            quantity: z.number().positive(),
+            quantity: z.number().finite().positive().max(10000),
           })
         ).min(1),
         deliveryAddress: z.string().trim().min(3).max(500),
@@ -35,6 +36,7 @@ export const orderRouter = createRouter({
       const db = getDb();
 
       let subtotalCents = 0;
+      const commerceSubtotals = new Map<number, number>();
       const itemsData: Array<{
         productId: number;
         commerceId: number;
@@ -56,15 +58,16 @@ export const orderRouter = createRouter({
         if (product[0].isAvailable !== "yes") {
           throw new TRPCError({ code: "BAD_REQUEST", message: "Un producto del carrito ya no está disponible." });
         }
-        const unitPrice = parseFloat(product[0].price);
-        const lineCents = Math.round(unitPrice * item.quantity * 100);
+        const unitPrice = product[0].price;
+        const lineCents = lineTotalCents(unitPrice, item.quantity);
         subtotalCents += lineCents;
+        commerceSubtotals.set(item.commerceId, (commerceSubtotals.get(item.commerceId) ?? 0) + lineCents);
         itemsData.push({
           productId: item.productId,
           commerceId: item.commerceId,
           productName: product[0].name,
           quantity: item.quantity,
-          unitPrice: product[0].price,
+          unitPrice,
           total: (lineCents / 100).toFixed(2),
         });
       }
@@ -74,19 +77,15 @@ export const orderRouter = createRouter({
       if (commissionRows.length !== commerceIds.length || commissionRows.some((shop) => shop.status !== "active" || shop.isOpen !== "open")) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Uno de los comercios ya no está aceptando pedidos." });
       }
-      const commerceSubtotals = new Map<number, number>();
-      for (const item of itemsData) {
-        commerceSubtotals.set(item.commerceId, (commerceSubtotals.get(item.commerceId) ?? 0) +
-          Math.round(Number(item.total) * 100));
-      }
       const commissionCents = commissionRows.reduce((sum, commerce) => sum +
-        Math.round((commerceSubtotals.get(commerce.id) ?? 0) * Number(commerce.rate ?? "10") / 100), 0);
+        percentOfCents(commerceSubtotals.get(commerce.id) ?? 0, commerce.rate ?? "10"), 0);
       const [feeSetting] = await db.select({ value: appSettings.value }).from(appSettings)
         .where(eq(appSettings.key, "delivery_fee")).limit(1);
+      let deliveryFeeCents = 250;
       const configuredFee = Number.parseFloat(feeSetting?.value ?? "");
-      const deliveryFeeCents = Number.isFinite(configuredFee) && configuredFee >= 0
-        ? Math.round(configuredFee * 100)
-        : 250;
+      if (Number.isFinite(configuredFee) && configuredFee >= 0) {
+        try { deliveryFeeCents = moneyToCents(feeSetting!.value ?? "2.50"); } catch { deliveryFeeCents = 250; }
+      }
       const payment = newOrderPayment(input.paymentMethod);
 
       const result = await db.transaction(async (tx) => {

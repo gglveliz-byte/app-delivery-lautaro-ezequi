@@ -8,6 +8,7 @@ import { trpc } from "@/providers/trpc";
 import { safeImage } from "@/lib/imageUtils";
 import { CustomerBottomNav } from "@/components/CustomerBottomNav";
 import { useState } from "react";
+import { lineTotalCents, quantityForAmount, quantityToMillis } from "@contracts/money";
 
 import { CommerceCartBar } from "@/components/CommerceCartBar";
 
@@ -91,17 +92,13 @@ export default function CommerceDetail() {
 
   const confirmPurchase = () => {
     if (!purchaseModal.product || !purchaseModal.inputValue) return;
-    const pricePerKg = parseFloat(purchaseModal.product.price);
     const inputNum = parseFloat(purchaseModal.inputValue);
     if (isNaN(inputNum) || inputNum <= 0) return;
 
-    let quantity = 1;
-    if (purchaseModal.tab === "kg") {
-      quantity = inputNum;
-    } else {
-      // By importe
-      quantity = inputNum / pricePerKg;
-    }
+    const quantity = purchaseModal.tab === "kg"
+      ? quantityToMillis(inputNum) / 1000
+      : quantityForAmount(purchaseModal.inputValue, purchaseModal.product.price);
+    if (quantity <= 0) return;
 
     addItem({
       productId: purchaseModal.product.id,
@@ -331,12 +328,12 @@ export default function CommerceDetail() {
                 </div>
                 {purchaseModal.tab === "importe" && parseFloat(purchaseModal.inputValue) > 0 && (
                   <p className="text-xs text-gray-500 mt-2 text-center bg-gray-50 py-1.5 rounded-lg">
-                    Te darán aprox. <strong className="text-gray-800">{(parseFloat(purchaseModal.inputValue) / parseFloat(purchaseModal.product.price)).toFixed(3)} kg</strong>
+                    Te darán aprox. <strong className="text-gray-800">{quantityForAmount(purchaseModal.inputValue, purchaseModal.product.price).toFixed(3)} kg</strong>
                   </p>
                 )}
                 {purchaseModal.tab === "kg" && parseFloat(purchaseModal.inputValue) > 0 && (
                   <p className="text-xs text-gray-500 mt-2 text-center bg-gray-50 py-1.5 rounded-lg">
-                    Costo total aprox: <strong className="text-[#2E7D32]">${(parseFloat(purchaseModal.inputValue) * parseFloat(purchaseModal.product.price)).toFixed(2)}</strong>
+                    Costo total aprox: <strong className="text-[#2E7D32]">${(lineTotalCents(purchaseModal.product.price, quantityToMillis(parseFloat(purchaseModal.inputValue)) / 1000) / 100).toFixed(2)}</strong>
                   </p>
                 )}
               </div>

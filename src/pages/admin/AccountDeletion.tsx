@@ -4,7 +4,7 @@ import { trpc } from "@/providers/trpc";
 
 const roleNames: Record<string, string> = { customer: "Cliente", merchant: "Comercio", driver: "Repartidor", commercial: "Equipo comercial" };
 const button = "min-h-11 rounded-lg border px-3 text-sm font-semibold hover:bg-gray-50 disabled:opacity-50";
-const stamp = (date: Date) => date.toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" });
+const stamp = (date: Date) => date.toLocaleString("es-EC", { dateStyle: "short", timeStyle: "short" });
 type Action = "verify" | "processed" | "rejected";
 const attestations: Record<Action, string> = {
   verify: "Comprobé que esta persona controla el contacto registrado en la cuenta. No me basé solo en el dato de este formulario.",

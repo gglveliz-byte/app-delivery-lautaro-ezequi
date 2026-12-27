@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { users, drivers, commerces } from "@db/schema";
@@ -10,6 +11,13 @@ import { setAdminCookie, clearAdminCookie, verifyAdminRefreshToken } from "./adm
 import { setDriverCookies, clearDriverCookies, verifyDriverRefreshToken } from "./driver-auth";
 import { setMerchantCookie, clearMerchantCookie, verifyMerchantRefreshToken } from "./merchant-auth";
 import { clearCustomerCookies, setCustomerCookies, verifyRefreshToken } from "./customer-auth";
+import {
+  clearLoginFailures,
+  loginAttemptKey,
+  loginBlockSeconds,
+  loginClientIp,
+  recordLoginFailure,
+} from "./login-throttle";
 
 export async function seedAdminUser() {
   if (!env.adminEmail || !env.adminPassword) return;
@@ -35,6 +43,14 @@ export const loginRouter = createRouter({
       password: z.string().min(1, "Contraseña requerida"),
     }))
     .mutation(async ({ input, ctx }) => {
+      const attemptKey = loginAttemptKey(input.email, input.phone, loginClientIp(ctx.req));
+      const retryAfter = loginBlockSeconds(attemptKey);
+      if (retryAfter > 0) {
+        throw new TRPCError({
+          code: "TOO_MANY_REQUESTS",
+          message: `Demasiados intentos fallidos. Espera ${Math.ceil(retryAfter / 60)} minuto(s) o inténtalo más tarde.`,
+        });
+      }
       const db = getDb();
       clearCommercialCookie(ctx.resHeaders, ctx.req.headers);
       clearAdminCookie(ctx.resHeaders);
@@ -47,6 +63,7 @@ export const loginRouter = createRouter({
         if (user && user.passwordHash) {
           const valid = await bcrypt.compare(input.password, user.passwordHash);
           if (valid) {
+            clearLoginFailures(attemptKey);
             await db.update(users).set({ lastSignInAt: new Date() }).where(eq(users.id, user.id));
             if (user.role === "admin") {
               await setAdminCookie(ctx.resHeaders, ctx.req.headers, user.id);
@@ -90,6 +107,7 @@ export const loginRouter = createRouter({
         if (driver && driver.passwordHash) {
           const valid = await bcrypt.compare(input.password, driver.passwordHash);
           if (valid) {
+            clearLoginFailures(attemptKey);
             await setDriverCookies(ctx.resHeaders, ctx.req.headers, driver.id);
             return {
               success: true,
@@ -100,13 +118,9 @@ export const loginRouter = createRouter({
         }
       }
 
+      recordLoginFailure(attemptKey);
       return { success: false, message: "Credenciales inválidas" };
     }),
-
-  seedAdmin: publicQuery.mutation(async () => {
-    await seedAdminUser();
-    return { success: true };
-  }),
 
   checkAuth: publicQuery.query(async ({ ctx }) => {
     if (ctx.admin) {

@@ -141,7 +141,7 @@ async function startOtpStub(key) {
           session_id: sessionId, url: url.href, expires_at: new Date(Date.now() + 900000).toISOString(),
         } });
       }
-      if (req.url === "/api/v1/otp/send" && /^56[0-9]{9}$/.test(body.to) &&
+      if (req.url === "/api/v1/otp/send" && /^(?:54|56|593)[0-9]{9}$/.test(body.to) &&
           body.length === 6 && body.expiry === 5 &&
           (body.from === "system" || (linked && body.from === own.phone_number_id))) {
         // Simulate a provider-declared sender rejection, never a timeout.

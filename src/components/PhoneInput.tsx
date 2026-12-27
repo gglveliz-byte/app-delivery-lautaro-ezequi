@@ -42,9 +42,24 @@ type PhoneInputProps = {
   defaultCountry?: string;
 };
 
+function preferredCountryCode(): string {
+  if (typeof navigator === "undefined") return "EC";
+  const locale = (navigator.languages?.[0] || navigator.language || "").toLowerCase();
+  return locale === "es-ar" || locale.startsWith("es-ar-") ? "AR" : "EC";
+}
+
+const placeholders: Record<string, string> = {
+  EC: "Ej: 99 999 9999",
+  AR: "Ej: 11 2345-6789",
+};
+
 export default function PhoneInput({ value, onChange, error, defaultCountry }: PhoneInputProps) {
   const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState(() => countries.find(country => country.code === defaultCountry) ?? countries[0]);
+  const [selected, setSelected] = useState(() =>
+    countries.find(country => country.code === (defaultCountry || preferredCountryCode()))
+    ?? countries.find(country => country.code === "EC")
+    ?? countries[0]
+  );
   const [localNumber, setLocalNumber] = useState("");
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -127,7 +142,7 @@ export default function PhoneInput({ value, onChange, error, defaultCountry }: P
             type="tel"
             value={localNumber}
             onChange={(e) => handleNumberChange(e.target.value)}
-            placeholder="Ej: 555-123-4567"
+            placeholder={placeholders[selected.code] || "Número de celular"}
             className="w-full h-12 pl-9 pr-4 text-base outline-none rounded-r-xl"
           />
         </div>

@@ -45,19 +45,16 @@ export default function Chat() {
   }, [messages]);
 
   useEffect(() => {
-    if (orderId && customer) {
-      trpcMutate("chat.markAsRead", { orderId: Number(orderId), readerType: "customer" }).catch(() => {});
+    if (orderId) {
+      trpcMutate("chat.markAsRead", { orderId: Number(orderId) }).catch(() => {});
     }
-  }, [orderId, customer]);
+  }, [orderId]);
 
   const handleSend = async (msg: string) => {
     if (!msg.trim() || !customer) return;
     try {
       await sendChat.mutateAsync({
         orderId: Number(orderId),
-        senderType: "customer",
-        senderId: customer.id,
-        senderName: `${customer.firstName} ${customer.lastName}`,
         message: msg.trim(),
       });
       setText("");

@@ -2,6 +2,7 @@ import { useNavigate } from "react-router";
 import { ShoppingBag, ArrowRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useCart } from "@/hooks/useCart";
+import { lineTotalCents } from "@contracts/money";
 
 interface CommerceCartBarProps {
   commerceId: number;
@@ -15,9 +16,9 @@ export function CommerceCartBar({ commerceId }: CommerceCartBarProps) {
   const commerceItems = items.filter((item) => item.commerceId === commerceId);
   const itemCount = commerceItems.reduce((acc, item) => acc + (item.unitType === "kg" ? 1 : item.quantity), 0);
   const commerceSubtotal = commerceItems.reduce(
-    (acc, item) => acc + parseFloat(item.price) * item.quantity,
+    (acc, item) => acc + lineTotalCents(item.price, item.quantity),
     0
-  );
+  ) / 100;
 
   if (itemCount === 0) return null;
 

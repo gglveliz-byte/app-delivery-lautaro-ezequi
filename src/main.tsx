@@ -8,18 +8,21 @@ import { CartProvider } from "@/hooks/useCart"
 import { CustomerSessionProvider } from "@/hooks/useCustomerSession"
 import App from './App.tsx'
 import { AndroidBack } from '@/hooks/useAndroidBack'
+import AppErrorBoundary from '@/components/AppErrorBoundary'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
-      <AndroidBack />
-      <TRPCProvider>
-        <CartProvider>
-          <CustomerSessionProvider>
-            <App />
-          </CustomerSessionProvider>
-        </CartProvider>
-      </TRPCProvider>
-    </BrowserRouter>
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <AndroidBack />
+        <TRPCProvider>
+          <CartProvider>
+            <CustomerSessionProvider>
+              <App />
+            </CustomerSessionProvider>
+          </CartProvider>
+        </TRPCProvider>
+      </BrowserRouter>
+    </AppErrorBoundary>
   </StrictMode>,
 )

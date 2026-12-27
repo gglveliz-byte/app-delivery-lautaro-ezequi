@@ -130,7 +130,7 @@ export default function Register() {
             {otp.challenge
               ? <CustomerOtpField phone={otp.challenge.phone} retryAt={otp.challenge.retryAt} code={otp.code} onCode={otp.setCode}
                   onResend={() => void sendCode()} onChangeNumber={() => { otp.reset(); setError(""); }} busy={loading} />
-              : <PhoneInput value={form.phone} defaultCountry="CL" onChange={(phone) => setForm({ ...form, phone })} />}
+              : <PhoneInput value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />}
 
             <div>
               <label className="text-sm font-medium text-gray-700 mb-1 block">Dirección principal</label>
