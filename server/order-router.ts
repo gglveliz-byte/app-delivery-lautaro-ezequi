@@ -317,14 +317,16 @@ export const orderRouter = createRouter({
         if (input.status === "delivered" && input.driverId) {
           if (order.deliveryFee) {
             const driver = ctx.driver;
-            const commissionRate = parseFloat(driver?.commissionRate || "80.00");
-            const driverShare = parseFloat(order.deliveryFee) * (commissionRate / 100);
+            const driverShareCents = percentOfCents(
+              moneyToCents(order.deliveryFee),
+              driver?.commissionRate || "75.00",
+            );
 
             const today = new Date().toISOString().split("T")[0];
             await tx.insert(driverEarnings).values({
               driverId: input.driverId,
               orderId: input.id,
-              amount: driverShare.toFixed(2),
+              amount: (driverShareCents / 100).toFixed(2),
               type: "delivery_fee",
               date: today,
             });

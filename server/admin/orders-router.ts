@@ -12,6 +12,7 @@
  */
 
 import { z } from "zod";
+import { moneyToCents, percentOfCents } from "@contracts/money";
 import { and, eq, desc, inArray } from "drizzle-orm";
 import { getDb } from "../queries/connection";
 import {
@@ -179,9 +180,11 @@ export const adminOrdersProcedures = {
 
           if (existingEarnings.length === 0) {
             const drv = await tx.select().from(drivers).where(eq(drivers.id, targetDriverId));
-            const commRate = drv.length > 0 ? parseFloat(drv[0].commissionRate || "75.00") : 75;
-            const deliveryFee = parseFloat(existingOrder[0].deliveryFee || "0");
-            const earnedAmount = (deliveryFee * (commRate / 100)).toFixed(2);
+            const driverShareCents = percentOfCents(
+              moneyToCents(existingOrder[0].deliveryFee || "0"),
+              drv[0]?.commissionRate || "75.00",
+            );
+            const earnedAmount = (driverShareCents / 100).toFixed(2);
 
             await tx.insert(driverEarnings).values({
               driverId: targetDriverId,
