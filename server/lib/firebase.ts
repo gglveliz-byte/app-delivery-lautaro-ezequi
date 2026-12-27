@@ -1,5 +1,6 @@
 import { initializeApp, cert, getApps, applicationDefault } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
+import { isApnsToken, sendApnsPush } from "./apns";
 
 // Initialize Firebase Admin lazily to avoid crashing if credentials aren't set yet.
 let initialized = false;
@@ -32,6 +33,16 @@ function initFirebase() {
 
 export async function sendPushNotification(token: string | null | undefined, title: string, body: string, data?: Record<string, string>) {
   if (!token) return;
+
+  // @capacitor/push-notifications entrega en iOS un token APNs nativo, no un token FCM.
+  if (isApnsToken(token)) {
+    try {
+      await sendApnsPush(token, title, body, data);
+    } catch (error) {
+      console.error('[APNs] Error sending message:', error);
+    }
+    return;
+  }
   
   if (!initialized) {
     initFirebase();

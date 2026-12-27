@@ -37,7 +37,7 @@ Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **en curso, no cerrada
 
 - **Lint:** quedan ~344 errores históricos, sobre todo `any`, escapes y silencios de error; no se deben ocultar con supresiones globales.
 - **Pruebas de escritura en producción:** falta un número real controlado por el dueño para recibir un OTP de WhatsApp y hacer un pedido QA de punta a punta; no se crearon pedidos falsos ni se modificaron pedidos reales.
-- **Notificaciones iOS:** no se pueden completar sin una llave APNs `.p8`; el backend actual solo envía FCM y el cliente iOS debe tratarse distinto. Android/FCM y los avisos internos no se alteraron.
+- **Notificaciones iOS:** el envío directo por APNs ya está implementado y probado en JWT/payload (`server/lib/apns.ts`), conservando FCM para Android. No se puede confirmar una entrega real sin una llave APNs `.p8` y las variables `APNS_*` en Render (ver `IOS_APP_STORE.md`).
 - **Revisión manual completa de UX:** el simulador cubre 43 recorridos, pero no todos los archivos/estados. Queda la pasada final de cada página a 320–1440 px y de estados lentos/error, además de brechas de accesibilidad y copy.
 - **App Review:** sigue pendiente. La app cargada en App Store es la web remota, por lo que los fixes ya desplegados los verá el revisor.
 - **Seguridad de sesiones:** evaluar rotación de `APP_SECRET` y cierre global de sesiones después de rotar contraseñas.

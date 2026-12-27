@@ -41,7 +41,7 @@
 
 ## Pendientes / riesgos conocidos
 
-- **Push en iOS no funcional:** el cliente obtiene el token APNs, pero el servidor (`server/lib/firebase.ts`) solo envía por FCM. Falta una llave APNs de Apple (Key ID, Team ID, `.p8`) en variables de Render e implementar el envío directo por APNs.
+- **Push en iOS pendiente de credenciales:** el servidor ya detecta el token APNs (64 hex) y usa `server/lib/apns.ts` para enviar por HTTP/2 con JWT ES256; el resto de tokens sigue por FCM. Falta crear una APNs Auth Key en Apple Developer y cargar en Render `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_P8` (contenido del `.p8`) y `APNS_BUNDLE_ID=com.yallega.app`. Para sandbox opcional: `APNS_USE_SANDBOX=1`. Hasta tener la llave no se puede confirmar una entrega real a un iPhone.
 - **Regla 4.2 (Minimum Functionality):** la app es una WebView con `server.url` a Render. Apple puede considerar que es una web empaquetada. Si lo objeta, hay que empaquetar el frontend en la app y mantener el backend en Render, o reforzar funciones nativas y explicar en Review Notes.
 - **Demo de cliente:** no hay un camino de OTP controlado para el revisor; solo la cuenta demo de comercio. Si Apple lo pide, agregar una cuenta de cliente reviewer con código controlado y seguro (sin afectar cuentas reales).
 - **Disponibilidad:** Ecuador y Argentina, ambos como «Disponible al publicarse la app». Se confirmó el 26-dic-2026 después de corregir la selección inicial que solo incluía Ecuador. Los 173 países o regiones restantes quedan no disponibles por ahora.
