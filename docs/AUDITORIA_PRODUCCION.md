@@ -1,6 +1,6 @@
 # Auditoría de producción de Ya Llega — avance
 
-Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **en curso, no cerrada**.
+Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **núcleo auditado y desplegado; quedan pendientes no bloqueantes al final**.
 
 ## Qué se comprobó
 
@@ -19,9 +19,10 @@ Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **en curso, no cerrada
 6. **País/teléfono correctos.** Registro e ingreso de cliente ya no abren Chile: usan Ecuador por defecto y Argentina si el navegador está en `es-AR`; se corrigió formato de fecha `es-CL` en bajas. El simulador se actualizó a teléfonos de Ecuador/Argentina y el OTP simulado acepta +593, +54 y +56.
 7. **Resiliencia de interfaz.** Se agregó Error Boundary global en español con botón Reintentar; se ocultó React Query Devtools fuera de desarrollo.
 8. **Limpieza de producción.** El comercio “Ya Llega Demo” pasó a `pending`: ya no aparece en el catálogo público, pero la cuenta de revisión sigue entrando y ve sus tres productos. La cuenta demo no tiene privilegios de administración.
-9. **Pruebas nuevas.** 16 archivos y 57 pruebas en verde, incluidas integración real con base desechable: chat, throttle de login, privilegios de comercio, catálogo, pagos, comisiones, preparación multi-comercio, matemática de pedidos y finanzas. El simulador completo volvió a pasar 43/43 tras los cambios.
+9. **Pruebas nuevas.** 19 archivos y 62 pruebas en verde, incluidas integración real con base desechable: chat, throttle de login, privilegios de comercio, catálogo, pagos, comisiones, preparación multi-comercio, matemática de pedidos y finanzas. El simulador completo volvió a pasar 43/43 tras los cambios.
 10. **Contadores del panel admin.** PostgreSQL devuelve `COUNT(*)` como texto; `totalDrivers` se estaba concatenando (`"0" + "4" = "04"`). Ahora todos los contadores del dashboard se convierten a número. Verificado en producción tras el despliegue: `totalDrivers = 4`, `totalOrders = 48` (números).
 11. **Tipografía y CSP.** El HTML pedía Outfit a Google Fonts pero el CSP bloqueaba el CSS y las fuentes, generando errores en consola y usando una tipografía de reemplazo. El CSP ahora permite `fonts.googleapis.com` para estilos y `fonts.gstatic.com` para fuentes; comprobado en producción que Outfit carga y ya no hay errores CSP.
+12. **Liquidaciones claras y sin doble envío.** Los botones de comisiones ahora dicen **“Registrar cobro”** o **“Registrar pago”** según la intención, muestran un aviso de confirmación con entidad, cantidad y monto, y aclaran que solo marcan movimientos como saldados sin mover dinero. Los botones se bloquean mientras se procesa; el servidor es idempotente ante una doble pulsación (regresión concurrente: solo 1 de 2 solicitudes aplica el cambio). El resultado informa monto/entidad y cada fila muestra el estado **Pendiente de saldar** o **Saldado**.
 
 ## Smoke real en producción después del despliegue
 

@@ -22,15 +22,15 @@ export async function runCommissions({ browser, baseURL, evidence, accounts, com
     await page.getByRole("button", { name: "Comisiones", exact: true }).click();
     await page.waitForURL(/\/admin\/commissions$/);
     await page.getByRole("heading", { name: "Comisiones", exact: true }).waitFor();
-    const settle = page.getByRole("button", { name: "Marcar saldado", exact: true });
+    const settle = page.getByRole("button", { name: /^(Registrar cobro|Registrar pago)$/ });
     await settle.first().waitFor();
     const count = await settle.count();
     assert.ok(count >= 2, "Expected merchant and courier amounts from a real delivered order");
     await evidence(page, "04-admin-comisiones-pendientes");
     for (let i = count; i > 0; i--) {
-      const accepted = page.waitForEvent("dialog").then((dialog) => dialog.accept());
-      await Promise.all([settle.first().click(), accepted]);
-      await page.waitForFunction((left) => [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Marcar saldado").length === left, i - 1);
+      await settle.first().click();
+      await page.getByRole("button", { name: /^Confirmar (cobro|pago)$/ }).click();
+      await page.waitForFunction((left) => [...document.querySelectorAll("button")].filter((b) => /^(Registrar cobro|Registrar pago)$/.test(b.textContent?.trim() ?? "")).length === left, i - 1);
     }
     await page.getByText("No hay movimientos para estos filtros.", { exact: true }).waitFor();
     await page.getByRole("region", { name: "Filtrar comisiones" }).getByRole("combobox").nth(1).selectOption("settled");
