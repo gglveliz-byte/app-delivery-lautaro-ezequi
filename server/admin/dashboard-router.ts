@@ -57,22 +57,23 @@ export const adminDashboardProcedures = {
       db.select({ count: sql<number>`COUNT(*)` }).from(orders).where(eq(orders.status, "delivered"))
     ]);
 
-    const onlineDrivers = driversResult.find(d => d.status === "online")?.count || 0;
-    const busyDrivers = driversResult.find(d => d.status === "busy")?.count || 0;
-    const totalDrivers = driversResult.reduce((acc, d) => acc + d.count, 0);
+    // pg devuelve COUNT(*) como bigint en texto; convertirlo evita concatenaciones como "0" + "4" = "04".
+    const onlineDrivers = Number(driversResult.find(d => d.status === "online")?.count || 0);
+    const busyDrivers = Number(driversResult.find(d => d.status === "busy")?.count || 0);
+    const totalDrivers = driversResult.reduce((acc, d) => acc + Number(d.count || 0), 0);
 
     return {
-      totalOrders: totalOrdersResult[0]?.count || 0,
-      activeCommerces: activeCommercesResult[0]?.count || 0,
-      totalCommerces: totalCommercesResult[0]?.count || 0,
+      totalOrders: Number(totalOrdersResult[0]?.count || 0),
+      activeCommerces: Number(activeCommercesResult[0]?.count || 0),
+      totalCommerces: Number(totalCommercesResult[0]?.count || 0),
       onlineDrivers,
       busyDrivers,
       totalDrivers,
-      totalCustomers: customersResult[0]?.count || 0,
+      totalCustomers: Number(customersResult[0]?.count || 0),
       totalRevenue: Number(revenueResult[0]?.totalRevenue || 0).toFixed(2),
       totalCommission: Number(commissionResult[0]?.totalCommission || 0).toFixed(2),
-      pendingOrders: pendingOrdersResult[0]?.count || 0,
-      deliveredOrders: deliveredOrdersResult[0]?.count || 0,
+      pendingOrders: Number(pendingOrdersResult[0]?.count || 0),
+      deliveredOrders: Number(deliveredOrdersResult[0]?.count || 0),
     };
   }),
 
@@ -323,4 +324,3 @@ export const adminDashboardProcedures = {
     };
   }),
 };
-
