@@ -1,0 +1,42 @@
+# Auditoría de producción de Ya Llega — avance
+
+Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **en curso, no cerrada**.
+
+## Qué se comprobó
+
+- Línea base: `npm run check` OK; 42 pruebas unitarias OK; las 4 integraciones existentes se omitían por falta de base; `npm run lint` con 344 errores en 69 archivos.
+- Simulador local con PostgreSQL 16 desechable (puerto 55439), Chromium y OTP simulado: **43 comprobaciones de interfaz en verde**, cubriendo admin, comercio, equipo comercial, cliente y repartidor, pedidos por efectivo y transferencia, mapa, comisiones, bajas, WhatsApp OTP y anchos de 320/390/1280 px.
+- Producción: `/api/health` = `ready:true`; se verificó el bundle desplegado contra el build local.
+- `WAITING_FOR_REVIEW` en App Store Connect al momento de esta actualización.
+
+## Correcciones ya desplegadas (commit `d948074`)
+
+1. **Chat protegido.** `chat.send/getByOrder/markAsRead` ya no son públicos: la identidad sale de la sesión firmada, se valida que el actor participe en el pedido y se ignora cualquier `senderId`, `senderName` o `senderType` enviado por el cliente. Se quitaron esos campos de las pantallas de cliente y repartidor.
+2. **Acceso reforzado.** Se eliminó la mutación pública `login.seedAdmin`; se agregó bloqueo temporal después de 5 intentos fallidos por identidad + IP para admin, comercio y repartidor. Pruebas unitarias, de integración y smoke en producción (el intento 6 devuelve 429).
+3. **Credenciales débiles de producción rotadas.** Se cambiaron las contraseñas de administrador, comercio de prueba y repartidor que todavía aceptaban las claves documentadas. Las nuevas credenciales quedaron en archivos locales no versionados; las claves anteriores fueron rechazadas. **Segundo factor pendiente:** no se rotó `APP_SECRET`; las cookies ya emitidas podrían seguir vigentes hasta expirar y hay que decidir si se cierran todas las sesiones.
+4. **Privilegio de comercio.** Un comercio pendiente ya no puede autoactivarse pasando `status: "active"` a `commerce.update`; el estado solo lo cambia administración. Hay una prueba de regresión.
+5. **Matemática exacta.** Se creó `contracts/money.ts` para calcular en centavos/milésimas y redondear half-up. El servidor ya no pierde un centavo en cantidades fraccionadas como `19.99 × 2.5` (ahora 49.98, antes 49.97), y el carrito, la barra de compra y el selector por kilo/importe usan la misma aritmética. Hay pruebas unitarias y de integración multi-comercio.
+6. **País/teléfono correctos.** Registro e ingreso de cliente ya no abren Chile: usan Ecuador por defecto y Argentina si el navegador está en `es-AR`; se corrigió formato de fecha `es-CL` en bajas. El simulador se actualizó a teléfonos de Ecuador/Argentina y el OTP simulado acepta +593, +54 y +56.
+7. **Resiliencia de interfaz.** Se agregó Error Boundary global en español con botón Reintentar; se ocultó React Query Devtools fuera de desarrollo.
+8. **Limpieza de producción.** El comercio “Ya Llega Demo” pasó a `pending`: ya no aparece en el catálogo público, pero la cuenta de revisión sigue entrando y ve sus tres productos. La cuenta demo no tiene privilegios de administración.
+9. **Pruebas nuevas.** 16 archivos y 57 pruebas en verde, incluidas integración real con base desechable: chat, throttle de login, privilegios de comercio, catálogo, pagos, comisiones, preparación multi-comercio, matemática de pedidos y finanzas. El simulador completo volvió a pasar 43/43 tras los cambios.
+
+## Smoke real en producción después del despliegue
+
+- Chat anónimo (`getByOrder` y `send`): HTTP 401.
+- `login.seedAdmin`: ya no existe (404).
+- Sexto intento de login fallido: HTTP 429.
+- Login nuevo de admin, comercio y repartidor: OK; `admin123`, `comercio123` y `moto123` rechazados.
+- Panel admin, panel comercio y panel repartidor: cargan sin errores JavaScript ni respuestas 5xx en Chromium.
+- Registro e ingreso de clientes: Ecuador muestra +593; Argentina muestra +54; cero errores de página.
+- Comercio demo: fuera de `commerce.list` público, con 3 productos visibles solo para su dueño.
+
+## Pendientes para cerrar la auditoría
+
+- **Lint:** quedan ~344 errores históricos, sobre todo `any`, escapes y silencios de error; no se deben ocultar con supresiones globales.
+- **Pruebas de escritura en producción:** falta un número real controlado por el dueño para recibir un OTP de WhatsApp y hacer un pedido QA de punta a punta; no se crearon pedidos falsos ni se modificaron pedidos reales.
+- **Notificaciones iOS:** no se pueden completar sin una llave APNs `.p8`; el backend actual solo envía FCM y el cliente iOS debe tratarse distinto. Android/FCM y los avisos internos no se alteraron.
+- **Revisión manual completa de UX:** el simulador cubre 43 recorridos, pero no todos los archivos/estados. Queda la pasada final de cada página a 320–1440 px y de estados lentos/error, además de brechas de accesibilidad y copy.
+- **App Review:** sigue pendiente. La app cargada en App Store es la web remota, por lo que los fixes ya desplegados los verá el revisor.
+- **Seguridad de sesiones:** evaluar rotación de `APP_SECRET` y cierre global de sesiones después de rotar contraseñas.
+- **Riesgo 4.2:** la app sigue cargando Render dentro de Capacitor; el riesgo de “web envuelta” no se elimina con esta ronda.
