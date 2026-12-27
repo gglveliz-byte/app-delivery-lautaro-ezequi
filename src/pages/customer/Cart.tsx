@@ -48,7 +48,9 @@ export default function Cart() {
     try {
       const parsed = moneyToCents(settings.delivery_fee);
       if (parsed >= 0) deliveryFeeCents = parsed;
-    } catch {}
+    } catch {
+      deliveryFeeCents = 250;
+    }
   }
   const deliveryFee = deliveryFeeCents / 100;
   const total = ((Math.round(subtotal * 100) + deliveryFeeCents) / 100).toFixed(2);

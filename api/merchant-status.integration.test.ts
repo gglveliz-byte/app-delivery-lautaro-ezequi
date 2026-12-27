@@ -28,7 +28,8 @@ describe.skipIf(!disposable)("merchant commerce privilege boundary", () => {
       const merchant = appRouter.createCaller({
         req: new Request("http://localhost/"), resHeaders: new Headers(), merchant: owner,
       });
-      const result = await merchant.commerce.update({ id: store.id, status: "active", description: "Descripción válida" } as any);
+      const attemptedStatusChange = { id: store.id, status: "active", description: "Descripción válida" };
+      const result = await merchant.commerce.update(attemptedStatusChange);
       expect(result).toMatchObject({ status: "pending", description: "Descripción válida" });
       const [stored] = await db.select({ status: commerces.status }).from(commerces).where(eq(commerces.id, store.id));
       expect(stored.status).toBe("pending");

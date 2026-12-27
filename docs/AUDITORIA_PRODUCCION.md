@@ -28,6 +28,7 @@ Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **en curso, no cerrada
 - Sexto intento de login fallido: HTTP 429.
 - Login nuevo de admin, comercio y repartidor: OK; `admin123`, `comercio123` y `moto123` rechazados.
 - Panel admin, panel comercio y panel repartidor: cargan sin errores JavaScript ni respuestas 5xx en Chromium.
+- Se recorrieron **19 rutas de producción** de Admin (10), Comercio (5) y Repartidor (4) a 1280 px: todas cargaron en la ruta esperada, sin errores de página, sin respuestas 5xx y sin desborde horizontal.
 - Registro e ingreso de clientes: Ecuador muestra +593; Argentina muestra +54; cero errores de página.
 - Comercio demo: fuera de `commerce.list` público, con 3 productos visibles solo para su dueño.
 

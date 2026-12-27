@@ -63,11 +63,12 @@ describe.skipIf(!disposable)("chat authorization and identity", () => {
       await expect(api.anonymous.chat.send({ orderId: order.id, message: "intruso" })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
       await expect(api.otherBuyer.chat.send({ orderId: order.id, message: "intruso" })).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-      const buyerMessage = await api.buyer.chat.send({
+      const spoofedInput = {
         orderId: order.id, message: "  ¿Ya salió mi pedido?  ",
         // Un cliente viejo todavía podría mandar estos campos; deben ignorarse.
         senderType: "commerce", senderId: 999999, senderName: "Suplantado",
-      } as any);
+      };
+      const buyerMessage = await api.buyer.chat.send(spoofedInput);
       expect(buyerMessage).toMatchObject({
         orderId: order.id, senderType: "customer", senderId: buyer.id, senderName: "Ana Compradora", message: "¿Ya salió mi pedido?",
       });
