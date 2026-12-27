@@ -34,11 +34,23 @@ Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **en curso, no cerrada
 - Registro e ingreso de clientes: Ecuador muestra +593; Argentina muestra +54; cero errores de página.
 - Comercio demo: fuera de `commerce.list` público, con 3 productos visibles solo para su dueño.
 
+## Prueba real de escritura en producción (26-dic-2026)
+
+- Se creó una cuenta de cliente marcada **QA Auditoría** y un repartidor QA temporal, y se reabrió momentáneamente el comercio demo (luego volvió a `pending`).
+- El pedido real #49 recorrió **creado → preparando → listo → repartido → en camino → entregado** por las APIs reales de producción. Total calculado: `4.50 + 1500.00 = 1504.50` (el precio de envío global estaba en 1500; los productos demo eran de 4.50). El pedido generó 1 fila de ganancia del repartidor, 2 de comisiones, 7 de historial y 1 de items.
+- Al terminar se eliminaron **pedido, items, historial, comisiones, ganancias, cliente QA y repartidor QA**; la base confirmó conteo 0 en todas las tablas y el comercio demo quedó `pending`. No se cobró ni se movió dinero real.
+- No se usó OTP real: la sesión de cliente QA se firmó con el secreto de la app exclusivamente para esta prueba controlada. Es distinto de un cliente real que entra por OTP de WhatsApp.
+
+## Verificación APNs
+
+- Se creó la APNs Auth Key de producción **`CFN5HAH47Z`** (Team `6BRS6467N6`, Production, Team Scoped) y se cargaron en Render `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` y `APNS_KEY_P8`; Render redeployó correctamente.
+- Prueba contra Apple con un token de dispositivo deliberadamente inválido: APNs respondió `400 BadDeviceToken`, lo que valida la autenticación JWT/HTTP2 y que la llave productiva está activa. No hay ningún token iOS real registrado en producción (0 tokens de 64 hex en customers/drivers/users), así que **falta confirmar una notificación recibida en un iPhone real**.
+
 ## Pendientes para cerrar la auditoría
 
 - **Lint:** quedan ~344 errores históricos, sobre todo `any`, escapes y silencios de error; no se deben ocultar con supresiones globales.
-- **Pruebas de escritura en producción:** falta un número real controlado por el dueño para recibir un OTP de WhatsApp y hacer un pedido QA de punta a punta; no se crearon pedidos falsos ni se modificaron pedidos reales.
-- **Notificaciones iOS:** el envío directo por APNs ya está implementado y probado en JWT/payload (`server/lib/apns.ts`), conservando FCM para Android. No se puede confirmar una entrega real sin una llave APNs `.p8` y las variables `APNS_*` en Render (ver `IOS_APP_STORE.md`).
+- **Pruebas de escritura en producción:** el pedido QA técnico ya se completó y se limpió. Falta, si se quiere validar el flujo completo externo, un número real controlado por el dueño para recibir un OTP de WhatsApp.
+- **Notificaciones iOS:** la llave APNs y las variables en Render ya están configuradas; la autenticación con Apple fue validada. Falta una prueba de entrega a un iPhone real (no hay ningún token iOS registrado todavía), y verificar el comportamiento de la app en ese dispositivo.
 - **Revisión manual completa de UX:** el simulador cubre 43 recorridos, pero no todos los archivos/estados. Queda la pasada final de cada página a 320–1440 px y de estados lentos/error, además de brechas de accesibilidad y copy.
 - **App Review:** sigue pendiente. La app cargada en App Store es la web remota, por lo que los fixes ya desplegados los verá el revisor.
 - **Seguridad de sesiones:** evaluar rotación de `APP_SECRET` y cierre global de sesiones después de rotar contraseñas.
