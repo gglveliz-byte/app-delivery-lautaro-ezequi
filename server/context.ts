@@ -111,7 +111,10 @@ async function getDriverFromCookie(headers: Headers, resHeaders: Headers): Promi
 
   const db = getDb();
   const result = await db.select().from(drivers).where(eq(drivers.id, driverId));
-  return result[0] || null;
+  const driver = result[0];
+  // Una cuenta desactivada pierde el acceso de inmediato aunque conserve cookies.
+  if (!driver || driver.active === false) return null;
+  return driver;
 }
 
 async function getMerchantFromCookie(headers: Headers, resHeaders: Headers): Promise<User | null> {

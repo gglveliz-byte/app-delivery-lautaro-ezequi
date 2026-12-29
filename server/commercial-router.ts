@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+﻿import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { asc, eq, ilike, or, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
@@ -11,7 +11,7 @@ import { clearMerchantCookie } from "./merchant-auth";
 import { clearCommercialCookie, commercialSessionFields, setCommercialCookie } from "./commercial-auth";
 import { adminQuery, commercialQuery, createRouter, publicQuery } from "./middleware";
 import { getDb } from "./queries/connection";
-import { emit } from "./events";
+import { emit } from "./outbox";
 
 const dummyHash = "$2b$12$kG2cxKVRI3J4cgMci6vZJuE4vpEaAq9grFojEv5kyf3utNsGAqiOm";
 const email = (max: number) => z.string().trim().toLowerCase().email().max(max);

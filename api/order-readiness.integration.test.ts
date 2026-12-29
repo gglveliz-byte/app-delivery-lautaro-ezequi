@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import { categories, commerces, customers, drivers, orderCommerceStatus, orders, products, users } from "@db/schema";
+import { categories, commerces, customers, drivers, financialMovements, orderCommerceFinancials, orderCommerceStatus, orders, products, users } from "@db/schema";
 
 const testUrl = process.env.YALLEGA_COMMERCIAL_TEST_DB_URL;
 const disposable = !!testUrl && /^postgres(?:ql)?:\/\/ya_test@127\.0\.0\.1:55439\/[a-zA-Z0-9_]+$/.test(testUrl);
@@ -48,7 +48,7 @@ describe.skipIf(!disposable)("preparación entre comercios y asignación de pedi
       };
       const first = await create();
       const merchantView = (await merchantA.order.getCommerceOrders(firstShop)).find((row) => row.id === first.orderId);
-      expect(merchantView?.myCommerceStatus).toBe("received");
+      expect(merchantView?.myCommerceStatus).toBe("pending");
       expect(merchantView).not.toHaveProperty("deliveryLat");
       expect(merchantView).not.toHaveProperty("deliveryLng");
       await merchantA.order.updateStatus({ id: first.orderId, status: "preparing" });
@@ -86,7 +86,11 @@ describe.skipIf(!disposable)("preparación entre comercios y asignación de pedi
       expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
       expect(await driverApi.driver.getActiveOrders({ id: driver.id })).toHaveLength(1);
     } finally {
-      if (ids.length) await db.delete(orders).where(inArray(orders.id, ids));
+      if (ids.length) {
+        await db.delete(financialMovements).where(inArray(financialMovements.orderId, ids));
+        await db.delete(orderCommerceFinancials).where(inArray(orderCommerceFinancials.orderId, ids));
+        await db.delete(orders).where(inArray(orders.id, ids));
+      }
       await db.delete(products).where(inArray(products.id, prods.map((p) => p.id)));
       await db.delete(commerces).where(inArray(commerces.id, shops.map((s) => s.id)));
       await db.delete(users).where(inArray(users.id, merchants.map((u) => u.id)));

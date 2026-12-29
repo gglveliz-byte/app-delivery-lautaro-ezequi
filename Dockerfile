@@ -19,6 +19,7 @@ RUN addgroup --system --gid 1001 nodejs && \
 COPY --from=builder --chown=app:nodejs /app/dist ./dist
 COPY --from=builder --chown=app:nodejs /app/db/migrations ./db/migrations
 COPY --from=builder --chown=app:nodejs /app/scripts/upgrade-production-schema.mjs ./scripts/upgrade-production-schema.mjs
+COPY --from=builder --chown=app:nodejs /app/scripts/upgrade-plan.mjs ./scripts/upgrade-plan.mjs
 COPY --from=builder --chown=app:nodejs /app/package.json /app/package-lock.json ./
 
 RUN npm ci --omit=dev && npm cache clean --force

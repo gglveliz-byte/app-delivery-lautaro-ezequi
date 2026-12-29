@@ -1,5 +1,7 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
 import { lineTotalCents } from "@contracts/money";
+import { useCustomerSession } from "./useCustomerSession";
+import { readCart, writeCart } from "@/lib/cartStorage";
 
 export interface CartItem {
   productId: number;
@@ -26,10 +28,25 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | null>(null);
 
 export function CartProvider({ children }: { children: ReactNode }) {
+  // El carrito se guarda por cuenta: cada cliente (y el invitado) tiene su propia clave de localStorage.
+  const { customer } = useCustomerSession();
+  const customerId = customer?.id ?? null;
   const [items, setItems] = useState<CartItem[]>(() => {
-    const saved = localStorage.getItem("cart");
-    return saved ? JSON.parse(saved) : [];
+    if (typeof localStorage === "undefined") return [];
+    return readCart(localStorage, null) as CartItem[];
   });
+
+  useEffect(() => {
+    if (typeof localStorage === "undefined") return;
+    setItems(readCart(localStorage, customerId) as CartItem[]);
+  }, [customerId]);
+
+  const persist = useCallback(
+    (next: CartItem[]) => {
+      if (typeof localStorage !== "undefined") writeCart(localStorage, customerId, next);
+    },
+    [customerId]
+  );
 
   const addItem = useCallback(
     (item: Omit<CartItem, "quantity"> & { quantity?: number }) => {
@@ -44,22 +61,22 @@ export function CartProvider({ children }: { children: ReactNode }) {
         } else {
           newItems = [...prev, { ...item, quantity: qtyToAdd }];
         }
-        localStorage.setItem("cart", JSON.stringify(newItems));
+        persist(newItems);
         return newItems;
       });
     },
-    []
+    [persist]
   );
 
   const removeItem = useCallback(
     (productId: number) => {
       setItems((prev) => {
         const newItems = prev.filter((i) => i.productId !== productId);
-        localStorage.setItem("cart", JSON.stringify(newItems));
+        persist(newItems);
         return newItems;
       });
     },
-    []
+    [persist]
   );
 
   const updateQuantity = useCallback(
@@ -72,17 +89,17 @@ export function CartProvider({ children }: { children: ReactNode }) {
         const newItems = prev.map((i) =>
           i.productId === productId ? { ...i, quantity } : i
         );
-        localStorage.setItem("cart", JSON.stringify(newItems));
+        persist(newItems);
         return newItems;
       });
     },
-    [removeItem]
+    [persist, removeItem]
   );
 
   const clearCart = useCallback(() => {
     setItems([]);
-    localStorage.removeItem("cart");
-  }, []);
+    persist([]);
+  }, [persist]);
 
   const totalItems = items.reduce((sum, i) => sum + i.quantity, 0);
   const subtotal = items.reduce((sum, i) => sum + lineTotalCents(i.price, i.quantity), 0) / 100;

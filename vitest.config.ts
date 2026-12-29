@@ -16,5 +16,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["api/**/*.test.ts", "api/**/*.spec.ts"],
+    // Las integraciones comparten una única base desechable y algunos ajustes globales
+    // (p. ej. delivery_fee): se ejecutan los archivos en serie para evitar carreras entre ellos.
+    fileParallelism: false,
   },
 });

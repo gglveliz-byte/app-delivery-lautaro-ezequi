@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ==============================================================================
  * ENRUTADOR DE PRODUCTOS - PANEL ADMINISTRATIVO (ADMIN PRODUCTS ROUTER)
  * ==============================================================================
@@ -16,7 +16,7 @@ import { eq, desc, sql, inArray } from "drizzle-orm";
 import { getDb } from "../queries/connection";
 import { products, commerces, categories, orderItems, orders } from "@db/schema";
 import { adminQuery } from "../middleware";
-import { emit } from "../events";
+import { emit } from "../outbox";
 
 export const adminProductsProcedures = {
   // Listado exhaustivo de productos de todos los comercios
@@ -35,6 +35,7 @@ export const adminProductsProcedures = {
         isAvailable: products.isAvailable,
         preparationTime: products.preparationTime,
         createdAt: products.createdAt,
+        archivedAt: products.archivedAt,
         unitType: products.unitType,
         commerceName: commerces.name,
       })
@@ -110,6 +111,7 @@ export const adminProductsProcedures = {
       const db = getDb();
       const prod = await db.select().from(products).where(eq(products.id, input.id));
       if (!prod[0]) throw new Error("Producto no encontrado");
+      if (prod[0].archivedAt) throw new Error("El producto está archivado y no puede modificarse.");
 
       const newAvailability = prod[0].isAvailable === "yes" ? "no" : "yes";
       await db
@@ -123,7 +125,7 @@ export const adminProductsProcedures = {
       return { success: true, isAvailable: newAvailability };
     }),
 
-  // Moderación administrativa: eliminar un producto infractor
+  // Moderación administrativa: archivar un producto (nunca DELETE físico: hay historial de pedidos)
   deleteProduct: adminQuery
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
@@ -131,10 +133,13 @@ export const adminProductsProcedures = {
       const prod = await db.select().from(products).where(eq(products.id, input.id));
       if (!prod[0]) throw new Error("Producto no encontrado");
 
-      await db.delete(products).where(eq(products.id, input.id));
+      if (!prod[0].archivedAt) {
+        await db.update(products).set({ archivedAt: new Date(), isAvailable: "no" }).where(eq(products.id, input.id));
+      }
 
-      emit(`commerce:${prod[0].commerceId}`, { type: "catalog_update" });
+      emit(`commerce:${prod[0].commerceId}`, { type: "products_update", action: "delete", productId: input.id });
+      emit("products:global", { type: "products_update", action: "delete", productId: input.id });
       emit("admin:dashboard", { type: "dashboard_update" });
-      return { success: true };
+      return { success: true, archived: true };
     }),
 };

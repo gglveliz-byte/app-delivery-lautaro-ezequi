@@ -1,15 +1,14 @@
-import { SignJWT, jwtVerify } from "jose";
+import { SignJWT } from "jose";
 import { parse, serialize } from "cookie";
 import { and, eq } from "drizzle-orm";
 import { commercialTeam } from "@db/schema";
-import { env } from "./lib/env";
 import { getSessionCookieOptions } from "./lib/cookies";
+import { getSigningKey, verifyJwtWithRotation } from "./lib/jwt-secrets";
 import { getDb } from "./queries/connection";
 
 const COOKIE = "yallega_commercial";
 const AUDIENCE = "yallega:commercial";
 const MAX_AGE = 12 * 60 * 60;
-const secret = () => new TextEncoder().encode(env.appSecret);
 
 export const commercialSessionFields = {
   id: commercialTeam.id,
@@ -26,22 +25,16 @@ export async function signCommercialToken(id: number, version: number) {
     .setAudience(AUDIENCE)
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE}s`)
-    .sign(secret());
+    .sign(getSigningKey());
 }
 
 export async function verifyCommercialToken(token: string) {
-  try {
-    const { payload } = await jwtVerify(token, secret(), {
-      algorithms: ["HS256"],
-      audience: AUDIENCE,
-    });
-    const id = Number(payload.sub);
-    if (payload.role !== "commercial" || !Number.isSafeInteger(id) || id <= 0
-      || typeof payload.version !== "number" || !Number.isSafeInteger(payload.version)) return null;
-    return { id, version: payload.version };
-  } catch {
-    return null;
-  }
+  const payload = await verifyJwtWithRotation(token, { audience: AUDIENCE });
+  if (!payload) return null;
+  const id = Number(payload.sub);
+  if (payload.role !== "commercial" || !Number.isSafeInteger(id) || id <= 0
+    || typeof payload.version !== "number" || !Number.isSafeInteger(payload.version)) return null;
+  return { id, version: payload.version };
 }
 
 export async function getCommercialSession(headers: Headers): Promise<CommercialSession | undefined> {

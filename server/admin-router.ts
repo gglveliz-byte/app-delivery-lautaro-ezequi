@@ -14,11 +14,13 @@
  * ==============================================================================
  */
 
+import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { createRouter, publicQuery } from "./middleware";
+import { adminQuery, createRouter, publicQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { users } from "@db/schema";
 import { verifyAdminRefreshToken, setAdminCookie } from "./admin-auth";
+import { registerDeviceTokenFor } from "./lib/device-tokens";
 
 import { adminDashboardProcedures } from "./admin/dashboard-router";
 import { adminCommercesProcedures } from "./admin/commerces-router";
@@ -51,6 +53,14 @@ export const adminRouter = createRouter({
       admin: { id: admin.id, name: admin.name, email: admin.email, role: admin.role },
     };
   }),
+
+  // Registro de dispositivos para notificaciones push nativas del administrador
+  registerDeviceToken: adminQuery
+    .input(z.object({ token: z.string().min(1).max(4096), platform: z.string().max(20).optional() }))
+    .mutation(async ({ input, ctx }) => {
+      await registerDeviceTokenFor("admin", ctx.admin.id, input.token, input.platform);
+      return { success: true };
+    }),
 
   // Fusión de submódulos de dominio administrativo
   ...adminDashboardProcedures,

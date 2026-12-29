@@ -1,5 +1,5 @@
 import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router";
 import {
   ArrowLeft,
@@ -25,7 +25,7 @@ export default function Cart() {
     useCart();
   const { customer, isAuthenticated } = useCustomerSession();
   const createOrderMutation = useCreateOrder();
-  const [paymentMethod, setPaymentMethod] = useState<"cash" | "transfer">("cash");
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "transfer" | "transfer_advance">("cash");
   const [loading, setLoading] = useState(false);
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [orderId, setOrderId] = useState<number | null>(null);
@@ -38,6 +38,14 @@ export default function Cart() {
   const [locationError, setLocationError] = useState("");
   const [orderError, setOrderError] = useState("");
   const submitting = useRef(false);
+  const checkoutRef = useRef<string | null>(null);
+
+  // Referencia única por intento de compra de esta cuenta: si se pierde la respuesta,
+  // el reintento recupera el pedido ya confirmado sin duplicarlo.
+  useEffect(() => {
+    if (!customer) { checkoutRef.current = null; return; }
+    checkoutRef.current = localStorage.getItem(`checkout:ref:${customer.id}`) || null;
+  }, [customer]);
   useAndroidBackDismiss(showAddressModal, () => { if (!submitting.current) setShowAddressModal(false); });
 
   const settings = usePublicSettings();
@@ -107,6 +115,13 @@ export default function Cart() {
     submitting.current = true;
     setOrderError("");
     setLoading(true);
+    if (!checkoutRef.current) {
+      const generated = (typeof crypto !== "undefined" && "randomUUID" in crypto)
+        ? crypto.randomUUID()
+        : `buy-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+      checkoutRef.current = generated;
+      localStorage.setItem(`checkout:ref:${customer.id}`, generated);
+    }
     try {
       const result: any = await createOrderMutation.mutateAsync({
         customerId: customer.id,
@@ -119,15 +134,18 @@ export default function Cart() {
         ...(addressMode === "current" && deliveryLocation ? { deliveryLocation } : {}),
         customerPhone: customer.phone,
         paymentMethod,
+        clientReference: checkoutRef.current,
       });
       if (result.success) {
+        localStorage.removeItem(`checkout:ref:${customer.id}`);
+        checkoutRef.current = null;
         setOrderId(result.order.id);
         setShowAddressModal(false);
         setOrderPlaced(true);
         clearCart();
       }
     } catch {
-      setOrderError("No se pudo confirmar el pedido. Revisá que el comercio siga abierto y los productos sigan disponibles.");
+      setOrderError("No se pudo confirmar el pedido. Revisá tu conexión e intentá nuevamente: si el pedido ya se creó, lo recuperamos sin duplicarlo.");
     } finally {
       submitting.current = false;
       setLoading(false);
@@ -144,6 +162,7 @@ export default function Cart() {
         <p className="text-gray-500 text-sm mb-6">
           Tu pedido #{orderId} fue recibido.
           {paymentMethod === "transfer" && " Pagás por transferencia al repartidor cuando te entregue el pedido."}
+          {paymentMethod === "transfer_advance" && " Adjuntá el comprobante de tu transferencia en el seguimiento para que aprobemos el pedido."}
         </p>
         <div className="w-full space-y-3">
           <button
@@ -273,14 +292,26 @@ export default function Cart() {
           <button
             onClick={() => setPaymentMethod("transfer")}
             aria-pressed={paymentMethod === "transfer"}
-            className={`flex-1 h-11 flex items-center justify-center gap-2 rounded-xl border-2 text-xs font-bold transition-all ${
+            className={`flex-1 h-11 flex items-center justify-center gap-1.5 rounded-xl border-2 text-[11px] sm:text-xs font-bold transition-all ${
               paymentMethod === "transfer"
                 ? "border-[#2E7D32] bg-green-50 text-[#2E7D32]"
                 : "border-gray-200 text-gray-500 hover:border-gray-300"
             }`}
           >
             <CreditCard className="w-4 h-4 stroke-[2.2]" />
-            Transferencia
+            Al recibir
+          </button>
+          <button
+            onClick={() => setPaymentMethod("transfer_advance")}
+            aria-pressed={paymentMethod === "transfer_advance"}
+            className={`flex-1 h-11 flex items-center justify-center gap-1.5 rounded-xl border-2 text-[11px] sm:text-xs font-bold transition-all ${
+              paymentMethod === "transfer_advance"
+                ? "border-[#2E7D32] bg-green-50 text-[#2E7D32]"
+                : "border-gray-200 text-gray-500 hover:border-gray-300"
+            }`}
+          >
+            <CreditCard className="w-4 h-4 stroke-[2.2]" />
+            Anticipada
           </button>
         </div>
 
@@ -401,6 +432,15 @@ export default function Cart() {
                 <h3 className="text-sm font-semibold text-gray-800 mb-1">Transferencia al repartidor</h3>
                 <p className="text-xs text-gray-600">
                   Pagás al repartidor asignado cuando recibas tu pedido. Él te indica a qué alias o cuenta transferir. No hace falta subir un comprobante para confirmar el pedido.
+                </p>
+              </div>
+            )}
+
+            {paymentMethod === "transfer_advance" && (
+              <div className="mt-4 p-3 bg-green-50 rounded-xl border border-green-200">
+                <h3 className="text-sm font-semibold text-gray-800 mb-1">Transferencia anticipada</h3>
+                <p className="text-xs text-gray-600">
+                  Confirmá el pedido, transferí el total a la cuenta del administrador y subí el comprobante en el seguimiento. Los comercios reciben el pedido recién cuando el pago se aprueba.
                 </p>
               </div>
             )}

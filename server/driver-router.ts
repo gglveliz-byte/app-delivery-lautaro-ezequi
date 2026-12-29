@@ -1,12 +1,18 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery, driverQuery, adminQuery } from "./middleware";
 import { getDb } from "./queries/connection";
-import { drivers, driverEarnings, orders, orderItems, orderStatusHistory, orderCommerceStatus } from "@db/schema";
-import { eq, and, ne, inArray, desc } from "drizzle-orm";
-import { emit } from "./events";
+import {
+  drivers, driverEarnings, orders, orderItems, orderStatusHistory, orderCommerceStatus, orderCollections,
+  financialMovements, commissionEntries, settlements, settlementItems,
+} from "@db/schema";
+import { eq, and, ne, inArray, desc, sql } from "drizzle-orm";
+import { emit, emitInTx } from "./outbox";
+import { moneyToCents, percentOfCents } from "@contracts/money";
+import { orderForParticipants } from "./order-payment";
 import { readCommissionBalance } from "./queries/commission-balance";
 import { verifyDriverRefreshToken, clearDriverCookies, setDriverCookies } from "./driver-auth";
+import { registerDeviceTokenFor, unlinkSessionDevices } from "./lib/device-tokens";
 
 export const driverRouter = createRouter({
   list: adminQuery.query(async () => {
@@ -23,6 +29,7 @@ export const driverRouter = createRouter({
         currentLat: drivers.currentLat,
         currentLng: drivers.currentLng,
         commissionRate: drivers.commissionRate,
+        active: drivers.active,
       })
       .from(drivers);
   }),
@@ -147,6 +154,79 @@ export const driverRouter = createRouter({
       return db.select().from(driverEarnings).where(eq(driverEarnings.driverId, input.id));
     }),
 
+  // Fase 6: conceptos separados (recaudado, ganancias propias, pendiente de rendir/rendido,
+  // pendientes de recibir/recibidas) y historial de liquidaciones del repartidor.
+  earningsSummary: driverQuery.query(async ({ ctx }) => {
+    const db = getDb();
+    const driverId = ctx.driver.id;
+    const [ledger] = await db.select({
+      collectedCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.category} = 'collection' AND ${financialMovements.partyType} = 'driver' THEN ${financialMovements.amountCents} ELSE 0 END), 0)`,
+      earningsCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.category} = 'driver_earning' THEN ${financialMovements.amountCents} ELSE 0 END), 0)`,
+      remittanceOwedCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.category} = 'remittance' THEN -${financialMovements.amountCents} ELSE 0 END), 0)`,
+    }).from(financialMovements).where(and(
+      eq(financialMovements.partyType, "driver"),
+      eq(financialMovements.partyId, driverId),
+    ));
+
+    const entries = await db.select({
+      amount: commissionEntries.amount,
+      direction: commissionEntries.direction,
+      settled: commissionEntries.settled,
+    }).from(commissionEntries).where(and(
+      eq(commissionEntries.partyType, "driver"),
+      eq(commissionEntries.partyId, driverId),
+    ));
+    let remittedCents = 0;
+    let pendingToReceiveCents = 0;
+    let receivedCents = 0;
+    for (const entry of entries) {
+      const cents = moneyToCents(entry.amount);
+      if (entry.direction === "collect" && entry.settled) remittedCents += cents;
+      if (entry.direction === "pay" && entry.settled) receivedCents += cents;
+      if (entry.direction === "pay" && !entry.settled) pendingToReceiveCents += cents;
+    }
+    const remittanceOwedCents = Number(ledger?.remittanceOwedCents ?? 0);
+
+    const settlementRows = await db.select({
+      id: settlements.id,
+      reference: settlements.reference,
+      periodicity: settlements.periodicity,
+      periodStart: settlements.periodStart,
+      periodEnd: settlements.periodEnd,
+      status: settlements.status,
+      confirmedAt: settlements.confirmedAt,
+      amountCents: settlementItems.amountCents,
+      direction: settlementItems.direction,
+    }).from(settlementItems)
+      .innerJoin(settlements, eq(settlements.id, settlementItems.settlementId))
+      .where(and(eq(settlementItems.partyType, "driver"), eq(settlementItems.partyId, driverId)))
+      .orderBy(desc(settlements.createdAt), desc(settlements.id))
+      .limit(200);
+    // Un lote puede agrupar varios asientos del mismo repartidor: se muestra una fila por liquidación.
+    const grouped = new Map<number, { id: number; reference: string; periodicity: string; periodStart: Date; periodEnd: Date; status: string; confirmedAt: Date | null; amountCents: number; direction: string }>();
+    for (const row of settlementRows) {
+      const current = grouped.get(row.id);
+      if (current) {
+        current.amountCents += row.amountCents;
+        if (current.direction !== row.direction) current.direction = "mixed";
+      } else {
+        grouped.set(row.id, { ...row });
+      }
+    }
+    const settlementHistory = [...grouped.values()].slice(0, 50);
+
+    return {
+      collectedCents: Number(ledger?.collectedCents ?? 0),
+      earningsCents: Number(ledger?.earningsCents ?? 0),
+      remittanceOwedCents,
+      remittedCents,
+      remittancePendingCents: Math.max(0, remittanceOwedCents - remittedCents),
+      pendingToReceiveCents,
+      receivedCents,
+      settlements: settlementHistory,
+    };
+  }),
+
   getActiveOrders: driverQuery
     .input(z.object({ id: z.number() }))
     .query(async ({ input, ctx }) => {
@@ -217,14 +297,23 @@ export const driverRouter = createRouter({
     if (!refreshToken) return { success: false };
     const driverId = await verifyDriverRefreshToken(refreshToken);
     if (!driverId) return { success: false };
+    const [driver] = await getDb().select({ active: drivers.active }).from(drivers).where(eq(drivers.id, driverId));
+    if (!driver || driver.active === false) return { success: false };
     await setDriverCookies(ctx.resHeaders, ctx.req.headers, driverId);
     return { success: true };
   }),
 
-  logout: publicQuery.mutation(async ({ ctx }) => {
-    clearDriverCookies(ctx.resHeaders);
-    return { success: true };
-  }),
+  logout: publicQuery
+    .input(z.object({ token: z.string().max(4096).optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      try {
+        await unlinkSessionDevices({ driver: ctx.driver }, input?.token);
+      } catch (err) {
+        console.error("[driver.logout] No se pudieron desvincular dispositivos:", err);
+      }
+      clearDriverCookies(ctx.resHeaders);
+      return { success: true };
+    }),
 
   acceptOrder: driverQuery
     .input(z.object({ driverId: z.number(), orderId: z.number() }))
@@ -247,9 +336,10 @@ export const driverRouter = createRouter({
 
         // Different offers lock different orders. Lock this driver before checking
         // active assignments so concurrent accepts cannot bypass the limit.
-        const [driver] = await tx.select({ id: drivers.id }).from(drivers)
+        const [driver] = await tx.select({ id: drivers.id, commissionRate: drivers.commissionRate, active: drivers.active }).from(drivers)
           .where(eq(drivers.id, input.driverId)).for("update");
         if (!driver) throw new TRPCError({ code: "NOT_FOUND", message: "Repartidor no encontrado." });
+        if (driver.active === false) throw new TRPCError({ code: "FORBIDDEN", message: "El repartidor está desactivado." });
 
         // Driver must not have any other active order
         const activeOrders = await tx
@@ -272,6 +362,8 @@ export const driverRouter = createRouter({
           .set({
             driverId: input.driverId,
             status: "ready_for_pickup",
+            // Congela la tasa del repartidor en la primera asignación del pedido.
+            driverRateSnapshot: order.driverRateSnapshot ?? driver.commissionRate ?? "75.00",
             updatedAt: new Date()
           })
           .where(eq(orders.id, input.orderId));
@@ -286,15 +378,91 @@ export const driverRouter = createRouter({
 
         const updated = await tx.select().from(orders).where(eq(orders.id, input.orderId));
 
-        // Emit SSE events to notify about order assignment
-        emit(`order:${input.orderId}`, { type: "status_update", status: "ready_for_pickup", driverId: input.driverId });
-        emit(`driver:${input.driverId}`, { type: "order_assigned", orderId: input.orderId });
-        emit("admin:dashboard", { type: "dashboard_update" });
+        // Eventos en el outbox dentro de la misma transacción de la asignación.
+        const assignKey = `order:${input.orderId}:driver_assigned:${input.driverId}`;
+        await emitInTx(tx, `order:${input.orderId}`, { type: "status_update", status: "ready_for_pickup", driverId: input.driverId }, { idempotencyKey: `${assignKey}:order` });
+        await emitInTx(tx, `driver:${input.driverId}`, { type: "order_assigned", orderId: input.orderId }, { idempotencyKey: `${assignKey}:driver` });
+        const orderShops = await tx.selectDistinct({ commerceId: orderItems.commerceId }).from(orderItems)
+          .where(eq(orderItems.orderId, input.orderId));
+        for (const shop of orderShops) {
+          await emitInTx(tx, `commerce:${shop.commerceId}`, { type: "order_updated", orderId: input.orderId, driverAssigned: true }, { idempotencyKey: `${assignKey}:commerce:${shop.commerceId}` });
+        }
+        await emitInTx(tx, "admin:dashboard", { type: "dashboard_update" }, { idempotencyKey: `${assignKey}:dashboard` });
 
         return updated[0];
+      }).catch((error: unknown) => {
+        const code = (error as { code?: string; cause?: { code?: string } })?.cause?.code ?? (error as { code?: string })?.code;
+        if (code === "23505") {
+          throw new TRPCError({ code: "CONFLICT", message: "Ya tienes un pedido activo. Finalízalo antes de aceptar otro." });
+        }
+        throw error;
       });
 
       return result;
+    }),
+
+  // Fase 2: completa la entrega solo si el pedido fue retirado y (si corresponde) el cobro está confirmado.
+  completeDelivery: driverQuery
+    .input(z.object({ orderId: z.number().int().positive() }))
+    .mutation(async ({ input, ctx }) => {
+      const db = getDb();
+      const result = await db.transaction(async (tx) => {
+        const [order] = await tx.select().from(orders).where(eq(orders.id, input.orderId)).for("update");
+        if (!order) throw new TRPCError({ code: "NOT_FOUND", message: "Pedido no encontrado." });
+        if (order.driverId !== ctx.driver.id) throw new TRPCError({ code: "FORBIDDEN", message: "El pedido no está asignado a tu cuenta." });
+        if (order.status === "delivered") throw new TRPCError({ code: "CONFLICT", message: "El pedido ya fue entregado." });
+        if (order.status !== "picked_up" && order.status !== "on_the_way") {
+          throw new TRPCError({ code: "CONFLICT", message: "El pedido aún no fue retirado de los comercios." });
+        }
+        const itemRows = await tx.select({ commerceId: orderItems.commerceId }).from(orderItems)
+          .where(eq(orderItems.orderId, input.orderId));
+        const commerceIds = [...new Set(itemRows.map((row) => row.commerceId))];
+        const picked = new Set(order.pickedUpCommerceIds || []);
+        if (!commerceIds.every((id) => picked.has(id))) {
+          throw new TRPCError({ code: "CONFLICT", message: "Retira todos los productos de los comercios antes de completar la entrega." });
+        }
+        const advance = order.paymentMethod === "transfer" && order.transferRecipient !== "driver";
+        if (!advance) {
+          const [collection] = await tx.select({ id: orderCollections.id }).from(orderCollections)
+            .where(eq(orderCollections.orderId, input.orderId)).limit(1);
+          if (!collection) {
+            throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Primero registra la confirmación del cobro (payment.confirmCollection)." });
+          }
+        }
+        const frozenRate = order.driverRateSnapshot ?? ctx.driver.commissionRate ?? "75.00";
+        if (order.deliveryFee) {
+          const existingEarnings = await tx.select({ id: driverEarnings.id }).from(driverEarnings)
+            .where(and(eq(driverEarnings.orderId, input.orderId), eq(driverEarnings.type, "delivery_fee")));
+          if (existingEarnings.length === 0) {
+            const share = percentOfCents(moneyToCents(order.deliveryFee), frozenRate);
+            await tx.insert(driverEarnings).values({
+              driverId: ctx.driver.id,
+              orderId: input.orderId,
+              amount: (share / 100).toFixed(2),
+              type: "delivery_fee",
+              date: new Date().toISOString().slice(0, 10),
+            });
+          }
+        }
+        await tx.update(orders).set({ status: "delivered", driverRateSnapshot: frozenRate, updatedAt: new Date() })
+          .where(eq(orders.id, input.orderId));
+        await tx.insert(orderStatusHistory).values({
+          orderId: input.orderId, status: "delivered", notes: "Entrega completada por el repartidor",
+        });
+        await tx.update(drivers).set({ status: "online" }).where(eq(drivers.id, ctx.driver.id));
+        const [updated] = await tx.select().from(orders).where(eq(orders.id, input.orderId));
+        const deliveredKey = `order:${input.orderId}:delivered:${ctx.driver.id}`;
+        await emitInTx(tx, `order:${input.orderId}`, { type: "status_update", status: "delivered", driverId: ctx.driver.id }, { idempotencyKey: `${deliveredKey}:order` });
+        await emitInTx(tx, "admin:alerts", { type: "order_delivered", orderId: input.orderId, message: `Pedido #${input.orderId} entregado por el repartidor.` }, { idempotencyKey: `${deliveredKey}:admin` });
+        const deliverShops = await tx.selectDistinct({ commerceId: orderItems.commerceId }).from(orderItems)
+          .where(eq(orderItems.orderId, input.orderId));
+        for (const shop of deliverShops) {
+          await emitInTx(tx, `commerce:${shop.commerceId}`, { type: "order_delivered", orderId: input.orderId }, { idempotencyKey: `${deliveredKey}:commerce:${shop.commerceId}` });
+        }
+        await emitInTx(tx, "admin:dashboard", { type: "dashboard_update" }, { idempotencyKey: `${deliveredKey}:dashboard` });
+        return updated;
+      });
+      return { success: true, order: orderForParticipants(result) };
     }),
 
   markCommercePickup: driverQuery
@@ -355,6 +523,7 @@ export const driverRouter = createRouter({
           })
           .where(eq(orders.id, input.orderId));
 
+        const pickupKey = `order:${input.orderId}:pickup:${input.commerceId}:${newPicked.join(",")}`;
         if (allPicked) {
           await tx.insert(orderStatusHistory).values({
             orderId: input.orderId,
@@ -362,12 +531,13 @@ export const driverRouter = createRouter({
             notes: "Todos los comercios recogidos",
           });
 
-          emit(`order:${input.orderId}`, { type: "status_update", status: "picked_up", pickedUpCommerceIds: newPicked });
+          await emitInTx(tx, `order:${input.orderId}`, { type: "status_update", status: "picked_up", pickedUpCommerceIds: newPicked }, { idempotencyKey: `${pickupKey}:order` });
         } else {
-          emit(`order:${input.orderId}`, { type: "commerce_pickup", commerceId: input.commerceId, pickedUpCommerceIds: newPicked });
+          await emitInTx(tx, `order:${input.orderId}`, { type: "commerce_pickup", commerceId: input.commerceId, pickedUpCommerceIds: newPicked }, { idempotencyKey: `${pickupKey}:order` });
         }
-        emit(`driver:${input.driverId}`, { type: "commerce_pickup", orderId: input.orderId, commerceId: input.commerceId, pickedUpCommerceIds: newPicked });
-        emit("admin:dashboard", { type: "dashboard_update" });
+        await emitInTx(tx, `driver:${input.driverId}`, { type: "commerce_pickup", orderId: input.orderId, commerceId: input.commerceId, pickedUpCommerceIds: newPicked }, { idempotencyKey: `${pickupKey}:driver` });
+        await emitInTx(tx, `commerce:${input.commerceId}`, { type: "order_picked_up", orderId: input.orderId }, { idempotencyKey: `${pickupKey}:commerce:${input.commerceId}` });
+        await emitInTx(tx, "admin:dashboard", { type: "dashboard_update" }, { idempotencyKey: `${pickupKey}:dashboard` });
 
         const updated = await tx.select().from(orders).where(eq(orders.id, input.orderId));
         return updated[0];
@@ -377,11 +547,10 @@ export const driverRouter = createRouter({
     }),
 
   registerDeviceToken: driverQuery
-    .input(z.object({ token: z.string() }))
+    .input(z.object({ token: z.string().min(1).max(4096), platform: z.string().max(20).optional() }))
     .mutation(async ({ input, ctx }) => {
-      const db = getDb();
       if (!ctx.driver?.id) return { success: false };
-      await db.update(drivers).set({ fcmToken: input.token }).where(eq(drivers.id, ctx.driver.id));
+      await registerDeviceTokenFor("driver", ctx.driver.id, input.token, input.platform);
       return { success: true };
     }),
 });

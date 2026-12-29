@@ -2,7 +2,8 @@ import { useAndroidBackDismiss } from "@/hooks/useAndroidBack";
 import { useState, type ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router";
 import {
-  LayoutDashboard, ShoppingBag, Store, Truck, Package, Settings, LogOut, Ellipsis, Percent, UsersRound, ShieldCheck, MessageCircle,
+  LayoutDashboard, ShoppingBag, Store, Truck, Package, Settings, LogOut, Ellipsis, Percent, UsersRound, ShieldCheck, MessageCircle, ClipboardList,
+  CreditCard, AlertTriangle, Wallet,
 } from "lucide-react";
 import { trpcMutate } from "@/hooks/useDeliveryData";
 
@@ -15,6 +16,10 @@ const navItems = [
   { icon: UsersRound, label: "Equipo comercial", path: "/admin/equipo-comercial" },
   { icon: Package, label: "Productos", path: "/admin/products" },
   { icon: ShieldCheck, label: "Solicitudes de baja", path: "/admin/solicitudes-baja" },
+  { icon: ClipboardList, label: "Reclamos", path: "/admin/reclamos" },
+  { icon: CreditCard, label: "Comprobantes", path: "/admin/comprobantes" },
+  { icon: AlertTriangle, label: "Incidencias", path: "/admin/incidentes" },
+  { icon: Wallet, label: "Liquidaciones", path: "/admin/liquidaciones" },
   { icon: MessageCircle, label: "WhatsApp para códigos", path: "/admin/whatsapp-otp" },
   { icon: Settings, label: "Config", path: "/admin/settings" },
 ];

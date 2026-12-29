@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router";
 import { ArrowLeft, Phone, MapPin, Navigation, Crosshair, AlertTriangle, Upload } from "lucide-react";
-import { useOrder, useUpdatePaymentReceipt } from "@/hooks/useDeliveryData";
+import { useOrder, usePublicSettings, trpcMutate } from "@/hooks/useDeliveryData";
 import { useOrderEvents } from "@/hooks/useOrderEvents";
 import { trpc } from "@/providers/trpc";
 import L from "leaflet";
@@ -92,23 +92,65 @@ export default function OrderTracking() {
   const animFrameRef = useRef<number | null>(null);
   const prevDriverPosRef = useRef<{ lat: number; lng: number } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const updateReceipt = useUpdatePaymentReceipt();
+  const publicSettings = usePublicSettings();
+  const [bankReference, setBankReference] = useState("");
+  const [receiptError, setReceiptError] = useState("");
+  const [receiptUploading, setReceiptUploading] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ response: "received" | "problem"; incidentId?: number | null } | null>(null);
+  const [confirmationMode, setConfirmationMode] = useState<"idle" | "problem" | "dismissed">("idle");
+  const [confirmationComment, setConfirmationComment] = useState("");
+  const [confirmationError, setConfirmationError] = useState("");
+  const [confirmationSubmitting, setConfirmationSubmitting] = useState(false);
 
-  const handleReuploadReceipt = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64 = reader.result as string;
-        try {
-          await updateReceipt.mutateAsync({ orderId: Number(id), receipt: base64 });
-          alert("Comprobante enviado exitosamente. En espera de revisión.");
-        } catch (err) {
-          alert("Error al enviar el comprobante.");
-        }
-      };
-      reader.readAsDataURL(file);
+  const submitDeliveryConfirmation = async (response: "received" | "problem") => {
+    if (confirmationSubmitting) return;
+    setConfirmationError("");
+    setConfirmationSubmitting(true);
+    try {
+      const result = await trpcMutate<{ success: boolean; response: "received" | "problem"; incidentId?: number | null }>("order.confirmDelivery", {
+        orderId: Number(id),
+        response,
+        ...(response === "problem" && confirmationComment.trim() ? { comment: confirmationComment.trim() } : {}),
+      });
+      setConfirmation({ response: result.response, incidentId: result.incidentId ?? null });
+      setConfirmationMode("idle");
+    } catch (err: any) {
+      setConfirmationError(err?.message || "No se pudo registrar tu respuesta. Intentá nuevamente.");
+    } finally {
+      setConfirmationSubmitting(false);
     }
+  };
+
+  const handleReceiptFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setReceiptError("El archivo supera el máximo permitido de 5 MB.");
+      return;
+    }
+    setReceiptError("");
+    setReceiptUploading(true);
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      try {
+        await trpcMutate("payment.submitReceipt", {
+          orderId: Number(id),
+          receipt: reader.result as string,
+          ...(bankReference.trim() ? { bankReference: bankReference.trim() } : {}),
+        });
+        setBankReference("");
+      } catch (err: any) {
+        setReceiptError(err?.message || "No se pudo enviar el comprobante. Revisá el archivo e intentá de nuevo.");
+      } finally {
+        setReceiptUploading(false);
+      }
+    };
+    reader.onerror = () => {
+      setReceiptUploading(false);
+      setReceiptError("No se pudo leer el archivo seleccionado.");
+    };
+    reader.readAsDataURL(file);
   };
 
   useEffect(() => {
@@ -246,16 +288,11 @@ export default function OrderTracking() {
 
   const isDelivered = order?.status === "delivered";
   const isCancelled = order?.status === "cancelled";
-  const isPaymentRejected = order?.status === "payment_rejected" && order?.transferRecipient !== "driver";
+  const isAdvanceTransfer = order?.paymentMethod === "transfer" && order?.transferRecipient !== "driver";
+  const needsReceipt = !!order && isAdvanceTransfer && (order.status === "pending_payment" || order.status === "payment_rejected") && !isDelivered && !isCancelled;
+  const receiptPending = order?.paymentReview?.status === "pending" && order?.status === "pending_payment";
+  const reviewNote: string | undefined = order?.paymentReview?.reviewNote || undefined;
   const hasDriver = !!order?.driver;
-
-  // Auto-redirect to /home after 5s on delivery
-  useEffect(() => {
-    if (isDelivered) {
-      const timer = setTimeout(() => navigate("/home"), 5000);
-      return () => clearTimeout(timer);
-    }
-  }, [isDelivered, navigate]);
 
   if (loading || !order) {
     return (
@@ -348,26 +385,61 @@ export default function OrderTracking() {
 
       {/* Progress or Rejected Payment */}
       <div className="px-4 mt-4">
-        {isPaymentRejected ? (
-          <div className="bg-red-50 rounded-2xl card-shadow p-5 border border-red-200 text-center">
-            <AlertTriangle className="w-10 h-10 text-red-500 mx-auto mb-2" />
-            <h3 className="text-lg font-bold text-red-700 mb-1">Pago Rechazado</h3>
-            <p className="text-sm text-red-600 mb-4">El comprobante subido no es válido o es ilegible. Por favor, sube el comprobante verdadero para continuar con el pedido.</p>
-            <input 
-              type="file" 
-              accept="image/*" 
-              className="hidden" 
-              ref={fileInputRef} 
-              onChange={handleReuploadReceipt}
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={updateReceipt.isPending}
-              className="w-full h-11 bg-red-600 text-white font-medium rounded-xl hover:bg-red-700 transition-colors flex items-center justify-center gap-2"
-            >
-              <Upload className="w-4 h-4" />
-              {updateReceipt.isPending ? "Subiendo..." : "Reenviar Comprobante"}
-            </button>
+        {needsReceipt ? (
+          <div className="bg-white rounded-2xl card-shadow p-5 border border-green-200 text-left">
+            <div className="flex items-center gap-2 mb-2">
+              <AlertTriangle className="w-5 h-5 text-[#2E7D32]" />
+              <h3 className="text-base font-bold text-gray-900">
+                {order.status === "payment_rejected" ? "Pago rechazado" : "Transferencia anticipada"}
+              </h3>
+            </div>
+            {order.status === "payment_rejected" && (
+              <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5 mb-3">
+                {reviewNote || "El comprobante no pudo verificarse."} Podés subir un nuevo comprobante para continuar.
+              </p>
+            )}
+            {receiptPending ? (
+              <p className="text-sm text-gray-600 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                Comprobante recibido. Estamos verificando tu pago; los comercios reciben el pedido cuando se apruebe.
+              </p>
+            ) : (
+              <>
+                <div className="text-xs text-gray-700 bg-green-50 border border-green-200 rounded-xl p-3 mb-3 whitespace-pre-wrap">
+                  <p className="font-semibold text-gray-800 mb-1">Datos para transferir</p>
+                  <p>{publicSettings.bank_transfer_info || "Solicitá los datos bancarios al administrador por los canales de soporte."}</p>
+                  <p className="mt-1 text-gray-600">Importe total: <strong>${Number(order.total || 0).toFixed(2)}</strong></p>
+                </div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Referencia bancaria (opcional, ayuda a verificar antes)
+                  <input
+                    type="text"
+                    value={bankReference}
+                    onChange={(e) => setBankReference(e.target.value)}
+                    maxLength={120}
+                    placeholder="Ej. número de operación"
+                    className="mt-1 w-full h-10 px-3 border border-gray-200 rounded-xl text-xs font-normal"
+                  />
+                </label>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  className="hidden"
+                  ref={fileInputRef}
+                  onChange={handleReceiptFile}
+                />
+                {receiptError && <p role="alert" className="text-xs text-red-700 mt-2">{receiptError}</p>}
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={receiptUploading}
+                  className="mt-3 w-full h-11 bg-[#2E7D32] text-white font-medium rounded-xl hover:bg-[#1B5E20] transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <Upload className="w-4 h-4" />
+                  {receiptUploading ? "Enviando..." : "Adjuntar comprobante"}
+                </button>
+                <p className="text-[11px] text-gray-500 mt-2">JPG, PNG, WEBP o PDF. Máximo 5 MB.</p>
+              </>
+            )}
           </div>
         ) : (
           <div className="bg-white rounded-2xl card-shadow p-4 border border-gray-100">
@@ -514,26 +586,109 @@ export default function OrderTracking() {
         </>
       )}
 
-      {isDelivered && (
-        <div className="px-4 mt-6 mb-6">
-          <div className="bg-green-50 rounded-xl p-6 text-center">
-            <div className="w-16 h-16 bg-[#2E7D32] rounded-full flex items-center justify-center mx-auto mb-4 shadow-lg">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12"/>
-              </svg>
+      {isDelivered && (() => {
+        const saved = confirmation ?? order.confirmation ?? null;
+        const isDismissed = confirmationMode === "dismissed";
+        return (
+          <div className="px-4 mt-6 mb-6">
+            <div className="bg-green-50 rounded-xl p-6 text-center">
+              <div className="w-16 h-16 bg-[#2E7D32] rounded-full flex items-center justify-center mx-auto mb-4 shadow-lg">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="20 6 9 17 4 12"/>
+                </svg>
+              </div>
+              <h2 className="text-xl font-bold text-gray-800 mb-1">¡Pedido entregado!</h2>
+              <p className="text-sm text-gray-500">El motociclista marcó tu pedido como entregado.</p>
+
+              {saved ? (
+                <div className="mt-4 rounded-xl bg-white border border-green-200 p-4 text-left">
+                  <p className="text-sm font-semibold text-gray-800">
+                    {saved.response === "received"
+                      ? "Gracias. Registramos que recibiste tu pedido correctamente."
+                      : "Registramos tu reporte. El equipo administrativo lo revisará."}
+                  </p>
+                  {saved.incidentId ? <p className="mt-1 text-xs text-gray-500">Referencia de incidencia: #{saved.incidentId}</p> : null}
+                </div>
+              ) : !isDismissed ? (
+                <div className="mt-4 rounded-xl bg-white border border-green-200 p-4 text-left">
+                  <p className="text-sm font-bold text-gray-900">¿Recibiste tu pedido correctamente?</p>
+                  {confirmationMode === "problem" ? (
+                    <div className="mt-3 space-y-2">
+                      <label className="block text-xs font-semibold text-gray-700">
+                        Contanos qué pasó (opcional)
+                        <textarea
+                          rows={3}
+                          value={confirmationComment}
+                          onChange={(event) => setConfirmationComment(event.target.value)}
+                          maxLength={1000}
+                          disabled={confirmationSubmitting}
+                          placeholder="Ej. faltó un producto o llegó en mal estado"
+                          className="mt-1 w-full rounded-lg border border-gray-200 p-2 text-xs font-normal"
+                        />
+                      </label>
+                      {confirmationError && <p role="alert" className="text-xs text-red-700">{confirmationError}</p>}
+                      <div className="flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void submitDeliveryConfirmation("problem")}
+                          disabled={confirmationSubmitting}
+                          className="h-11 rounded-xl bg-[#2E7D32] text-white text-sm font-semibold disabled:opacity-50"
+                        >
+                          {confirmationSubmitting ? "Enviando..." : "Enviar reporte"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setConfirmationMode("idle"); setConfirmationError(""); }}
+                          disabled={confirmationSubmitting}
+                          className="h-10 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600"
+                        >
+                          Volver
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 space-y-2">
+                      {confirmationError && <p role="alert" className="text-xs text-red-700">{confirmationError}</p>}
+                      <button
+                        type="button"
+                        onClick={() => void submitDeliveryConfirmation("received")}
+                        disabled={confirmationSubmitting}
+                        className="w-full h-11 rounded-xl bg-[#2E7D32] text-white text-sm font-semibold disabled:opacity-50"
+                      >
+                        {confirmationSubmitting ? "Guardando..." : "Sí, recibí mi pedido"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setConfirmationError(""); setConfirmationMode("problem"); }}
+                        disabled={confirmationSubmitting}
+                        className="w-full h-11 rounded-xl border border-amber-300 bg-amber-50 text-sm font-semibold text-amber-900"
+                      >
+                        Tengo un problema
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmationMode("dismissed")}
+                        disabled={confirmationSubmitting}
+                        className="w-full h-10 rounded-xl text-xs font-semibold text-gray-500"
+                      >
+                        Continuar
+                      </button>
+                      <p className="text-[11px] text-gray-500 text-center">Tu respuesta es opcional y no modifica la entrega.</p>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              <button
+                onClick={() => navigate("/home")}
+                className="mt-4 w-full h-12 bg-[#2E7D32] text-white font-medium rounded-xl hover:bg-[#1B5E20] transition-all flex items-center justify-center gap-2"
+              >
+                Seguir comprando
+              </button>
             </div>
-            <h2 className="text-xl font-bold text-gray-800 mb-1">¡Pedido entregado!</h2>
-            <p className="text-sm text-gray-500 mb-6">Gracias por tu compra</p>
-            <button
-              onClick={() => navigate("/home")}
-              className="w-full h-12 bg-[#2E7D32] text-white font-medium rounded-xl hover:bg-[#1B5E20] transition-all flex items-center justify-center gap-2"
-            >
-              Seguir comprando
-            </button>
-            <p className="text-xs text-gray-400 mt-3">Redirigiendo en 5 segundos...</p>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

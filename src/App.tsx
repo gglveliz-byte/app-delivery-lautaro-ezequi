@@ -40,6 +40,10 @@ const AdminDrivers = lazy(() => import('./pages/admin/Drivers'))
 const AdminOrders = lazy(() => import('./pages/admin/Orders'))
 const AdminWhatsAppOtp = lazy(() => import('./pages/admin/WhatsAppOtp'))
 const AdminAccountDeletion = lazy(() => import('./pages/admin/AccountDeletion'))
+const AdminClaims = lazy(() => import('./pages/admin/Claims'))
+const AdminPaymentReceipts = lazy(() => import('./pages/admin/PaymentReceipts'))
+const AdminIncidents = lazy(() => import('./pages/admin/Incidents'))
+const AdminSettlements = lazy(() => import('./pages/admin/Settlements'))
 const AdminCommissions = lazy(() => import('./pages/admin/Commissions'))
 const AdminCommercialTeam = lazy(() => import('./pages/admin/AdminCommercialTeam'))
 const CommercialPanel = lazy(() => import('./pages/commercial/CommercialPanel'))
@@ -125,6 +129,10 @@ function AnimatedRoutes() {
         <Route path="/admin/orders" element={<SessionGuard role="admin"><AdminOrders /></SessionGuard>} />
         <Route path="/admin/whatsapp-otp" element={<SessionGuard role="admin"><AdminWhatsAppOtp /></SessionGuard>} />
         <Route path="/admin/solicitudes-baja" element={<SessionGuard role="admin"><AdminAccountDeletion /></SessionGuard>} />
+        <Route path="/admin/reclamos" element={<SessionGuard role="admin"><AdminClaims /></SessionGuard>} />
+        <Route path="/admin/comprobantes" element={<SessionGuard role="admin"><AdminPaymentReceipts /></SessionGuard>} />
+        <Route path="/admin/incidentes" element={<SessionGuard role="admin"><AdminIncidents /></SessionGuard>} />
+        <Route path="/admin/liquidaciones" element={<SessionGuard role="admin"><AdminSettlements /></SessionGuard>} />
         <Route path="/admin/commissions" element={<SessionGuard role="admin"><AdminCommissions /></SessionGuard>} />
         <Route path="/admin/equipo-comercial" element={<SessionGuard role="admin"><AdminCommercialTeam /></SessionGuard>} />
         <Route path="/admin/products" element={<SessionGuard role="admin"><AdminProducts /></SessionGuard>} />

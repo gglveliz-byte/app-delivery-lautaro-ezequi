@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
-import { appSettings, categories, commerces, customers, orders, products } from "@db/schema";
+import { appSettings, categories, commerces, customers, financialMovements, orderCommerceFinancials, orders, products } from "@db/schema";
 
 const testUrl = process.env.YALLEGA_COMMERCIAL_TEST_DB_URL;
 const disposable = !!testUrl && /^postgres(?:ql)?:\/\/ya_test@127\.0\.0\.1:55439\/[a-zA-Z0-9_]+$/.test(testUrl);
@@ -56,7 +56,11 @@ describe.skipIf(!disposable)("order totals and multi-commerce commissions", () =
       const [stored] = await db.select({ subtotal: orders.subtotal, commission: orders.commission, total: orders.total }).from(orders).where(eq(orders.id, order.id));
       expect(stored).toEqual({ subtotal: "61.34", commission: "5.88", total: ((6134 + feeCents) / 100).toFixed(2) });
     } finally {
-      if (orderId) await db.delete(orders).where(eq(orders.id, orderId));
+      if (orderId) {
+        await db.delete(financialMovements).where(eq(financialMovements.orderId, orderId));
+        await db.delete(orderCommerceFinancials).where(eq(orderCommerceFinancials.orderId, orderId));
+        await db.delete(orders).where(eq(orders.id, orderId));
+      }
       await db.delete(products).where(inArray(products.id, [productA1.id, productA2.id, productB.id, productClosed.id]));
       await db.delete(commerces).where(inArray(commerces.id, [storeA.id, storeB.id, closedStore.id]));
       await db.delete(customers).where(eq(customers.id, buyer.id));

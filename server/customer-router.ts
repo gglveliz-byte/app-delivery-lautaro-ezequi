@@ -6,6 +6,7 @@ import { customers } from "@db/schema";
 import { eq, sql } from "drizzle-orm";
 import { setCustomerCookies, clearCustomerCookies, verifyRefreshToken } from "./customer-auth";
 import { checkCustomerOtp, customerPhoneInput, guardOtpOrigin, otpProof, otpPurpose, requestCustomerOtp } from "./customer-otp";
+import { registerDeviceTokenFor, unlinkSessionDevices } from "./lib/device-tokens";
 
 
 const contactFields = {
@@ -84,10 +85,17 @@ export const customerRouter = createRouter({
     return { success: true, customer: { id: customer.id, firstName: customer.firstName, lastName: customer.lastName, phone: customer.phone, address: customer.address } };
   }),
 
-  logout: publicQuery.mutation(async ({ ctx }) => {
-    await clearCustomerCookies(ctx.resHeaders);
-    return { success: true };
-  }),
+  logout: publicQuery
+    .input(z.object({ token: z.string().max(4096).optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      try {
+        await unlinkSessionDevices({ customer: ctx.customer }, input?.token);
+      } catch (err) {
+        console.error("[customer.logout] No se pudieron desvincular dispositivos:", err);
+      }
+      await clearCustomerCookies(ctx.resHeaders);
+      return { success: true };
+    }),
 
   getById: publicQuery
     .input(z.object({ id: z.number() }))
@@ -121,11 +129,10 @@ export const customerRouter = createRouter({
   }),
 
   registerDeviceToken: customerQuery
-    .input(z.object({ token: z.string() }))
+    .input(z.object({ token: z.string().min(1).max(4096), platform: z.string().max(20).optional() }))
     .mutation(async ({ input, ctx }) => {
-      const db = getDb();
       if (!ctx.customer?.id) return { success: false };
-      await db.update(customers).set({ fcmToken: input.token }).where(eq(customers.id, ctx.customer.id));
+      await registerDeviceTokenFor("customer", ctx.customer.id, input.token, input.platform);
       return { success: true };
     }),
 });

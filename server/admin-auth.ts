@@ -2,8 +2,9 @@ import * as jose from "jose";
 import { getDb } from "./queries/connection";
 import { users } from "@db/schema";
 import { eq } from "drizzle-orm";
-import { env } from "./lib/env";
 import { getSessionCookieOptions } from "./lib/cookies";
+import { getSigningKey, verifyJwtWithRotation } from "./lib/jwt-secrets";
+import { issueSessionClaims, sessionClaimsValid } from "./session-store";
 
 const JWT_ALG = "HS256";
 const ACCESS_EXPIRY = "15 minutes";
@@ -11,43 +12,37 @@ const REFRESH_EXPIRY = "7 days";
 const REFRESH_MAX_AGE = 7 * 24 * 60 * 60;
 
 export async function signAdminToken(userId: number) {
-  const secret = new TextEncoder().encode(env.appSecret);
-  return new jose.SignJWT({ userId, role: "admin", type: "access" })
+  const session = await issueSessionClaims("admin", userId);
+  return new jose.SignJWT({ userId, role: "admin", type: "access", ...session })
     .setProtectedHeader({ alg: JWT_ALG })
     .setIssuedAt()
     .setExpirationTime(ACCESS_EXPIRY)
-    .sign(secret);
+    .sign(getSigningKey());
 }
 
 export async function signAdminRefreshToken(userId: number) {
-  const secret = new TextEncoder().encode(env.appSecret);
-  return new jose.SignJWT({ userId, role: "admin", type: "refresh", jti: crypto.randomUUID() })
+  const session = await issueSessionClaims("admin", userId);
+  return new jose.SignJWT({ userId, role: "admin", type: "refresh", jti: crypto.randomUUID(), ...session })
     .setProtectedHeader({ alg: JWT_ALG })
     .setIssuedAt()
     .setExpirationTime(REFRESH_EXPIRY)
-    .sign(secret);
+    .sign(getSigningKey());
 }
 
 export async function verifyAdminToken(token: string): Promise<number | null> {
-  const secret = new TextEncoder().encode(env.appSecret);
-  try {
-    const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "access" || payload.role !== "admin") return null;
-    return payload.userId as number;
-  } catch {
-    return null;
-  }
+  const payload = await verifyJwtWithRotation(token);
+  if (!payload || payload.type !== "access" || payload.role !== "admin") return null;
+  const userId = payload.userId as number;
+  if (!(await sessionClaimsValid("admin", userId, payload))) return null;
+  return userId;
 }
 
 export async function verifyAdminRefreshToken(token: string): Promise<number | null> {
-  const secret = new TextEncoder().encode(env.appSecret);
-  try {
-    const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "refresh" || payload.role !== "admin") return null;
-    return payload.userId as number;
-  } catch {
-    return null;
-  }
+  const payload = await verifyJwtWithRotation(token);
+  if (!payload || payload.type !== "refresh" || payload.role !== "admin") return null;
+  const userId = payload.userId as number;
+  if (!(await sessionClaimsValid("admin", userId, payload))) return null;
+  return userId;
 }
 
 function serializeCookie(name: string, value: string, opts: Record<string, string | number | boolean | Date>): string {

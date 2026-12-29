@@ -53,6 +53,10 @@ describe("commercial area permission boundaries", () => {
   });
 
   it("role-specific tokens are not interchangeable", async () => {
+    // La tienda de sesiones devuelve versión 0 por defecto para firmar el token de administrador.
+    mockGetDb.mockReturnValue({
+      select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
+    });
     const token = await signCommercialToken(person.id, 2);
     expect(await verifyCommercialToken(token)).toEqual({ id: person.id, version: 2 });
     expect(await verifyCommercialToken(await signAdminToken(person.id))).toBeNull();

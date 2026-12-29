@@ -1,31 +1,37 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, ExternalLink, MessageSquare, CheckCircle2, Phone, Building2, ShieldCheck } from "lucide-react";
+import { trpcMutate } from "@/hooks/useDeliveryData";
 
 export default function ConsumerProtection() {
   const navigate = useNavigate();
   const [selectedCountry, setSelectedCountry] = useState<"ec" | "ar">("ec");
   const [form, setForm] = useState({ name: "", phone: "", orderId: "", details: "" });
   const [ticketId, setTicketId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleClaimSubmit = (e: React.FormEvent) => {
+  const handleClaimSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.phone || !form.details) return;
 
-    const randomTicket = Math.floor(10000 + Math.random() * 90000);
-    const generatedTicket = `REC-${selectedCountry.toUpperCase()}-${randomTicket}`;
-    setTicketId(generatedTicket);
-
+    setLoading(true);
+    setError("");
     try {
-      const stored = JSON.parse(localStorage.getItem("qs_consumer_claims") || "[]");
-      stored.push({
-        ticket: generatedTicket,
+      const result = await trpcMutate<{ reference: string }>("claim.create", {
+        type: "claim",
         country: selectedCountry,
-        ...form,
-        date: new Date().toISOString(),
+        name: form.name,
+        contact: form.phone,
+        orderReference: form.orderId.trim() || undefined,
+        detail: form.details,
       });
-      localStorage.setItem("qs_consumer_claims", JSON.stringify(stored));
-    } catch {}
+      setTicketId(result.reference);
+    } catch {
+      setError("No se pudo registrar el reclamo en el servidor. Revisa tu conexión e inténtalo nuevamente.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -221,11 +227,18 @@ export default function ConsumerProtection() {
                 />
               </div>
 
+              {error && (
+                <p role="alert" className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
+                  {error}
+                </p>
+              )}
+
               <button
                 type="submit"
-                className="w-full h-11 bg-[#2E7D32] hover:bg-[#1B5E20] text-white font-semibold rounded-xl text-xs shadow-xs transition-all active:scale-[0.99]"
+                disabled={loading}
+                className="w-full h-11 bg-[#2E7D32] hover:bg-[#1B5E20] text-white font-semibold rounded-xl text-xs shadow-xs transition-all active:scale-[0.99] disabled:opacity-50"
               >
-                Enviar Reclamo Formal
+                {loading ? "Registrando reclamo..." : "Enviar Reclamo Formal"}
               </button>
             </form>
           )}

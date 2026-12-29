@@ -1,10 +1,31 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router";
+import { useQuery } from "@tanstack/react-query";
 import { Search, X, ArrowLeft, Star, Clock, Plus, Loader2 } from "lucide-react";
-import { useCategories, useCommerces, useFeaturedProducts } from "@/hooks/useDeliveryData";
+import { trpcCall, useCategories, useCommerces, useFeaturedProducts } from "@/hooks/useDeliveryData";
 import { useCart } from "@/hooks/useCart";
 import { CustomerBottomNav } from "@/components/CustomerBottomNav";
 import { safeImage } from "@/lib/imageUtils";
+
+interface SearchProduct {
+  id: number;
+  commerceId: number;
+  name: string;
+  price: string;
+  image: string | null;
+  commerceName: string | null;
+  commerceCategoryId?: number | null;
+}
+
+interface SearchCommerce {
+  id: number;
+  name: string;
+  logo: string | null;
+  deliveryTime: string | null;
+  rating: string | number | null;
+  isOpen: string;
+  categoryId: number;
+}
 
 export default function CustomerSearch() {
   const navigate = useNavigate();
@@ -17,33 +38,60 @@ export default function CustomerSearch() {
   const { data: featuredProducts, loading: productsLoading } = useFeaturedProducts();
 
   const [query, setQuery] = useState(queryParam || "");
+  const [debouncedQuery, setDebouncedQuery] = useState((queryParam || "").trim());
   const [selectedCategory, setSelectedCategory] = useState<number | null>(
     categoryId ? parseInt(categoryId) : null
   );
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sincroniza el filtro cuando cambia la URL (?category=)
     if (categoryId) setSelectedCategory(parseInt(categoryId));
   }, [categoryId]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- sincroniza el texto cuando cambia la URL (?q=)
     if (queryParam) setQuery(queryParam);
   }, [queryParam]);
 
-  const filteredCommerces = (commerces || []).filter((c) => {
-    const matchesQuery =
-      !query || c.name.toLowerCase().includes(query.toLowerCase());
-    const matchesCategory =
-      !selectedCategory || c.categoryId === selectedCategory;
+  // Búsqueda en servidor (ILIKE, sin distinguir mayúsculas) con un pequeño retardo para no consultar por tecla.
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const searching = debouncedQuery.length > 0;
+  const productSearch = useQuery({
+    queryKey: ["product.search", debouncedQuery],
+    queryFn: () => trpcCall<SearchProduct[]>("product.search", { query: debouncedQuery }),
+    enabled: searching,
+  });
+  const commerceSearch = useQuery({
+    queryKey: ["commerce.search", debouncedQuery],
+    queryFn: () => trpcCall<SearchCommerce[]>("commerce.search", { query: debouncedQuery }),
+    enabled: searching,
+  });
+
+  const productSource = searching ? (productSearch.data ?? []) : ((featuredProducts || []) as SearchProduct[]);
+  const commerceSource = searching ? (commerceSearch.data ?? []) : ((commerces || []) as SearchCommerce[]);
+
+  const filteredProducts = productSource.filter((p) => {
+    const matchesQuery = !searching || (p.name || "").toLowerCase().includes(debouncedQuery.toLowerCase());
+    const matchesCategory = !selectedCategory || p.commerceCategoryId === selectedCategory;
     return matchesQuery && matchesCategory;
   });
 
-  const filteredProducts = (featuredProducts || []).filter((p) => {
-    const matchesQuery =
-      !query || p.name.toLowerCase().includes(query.toLowerCase());
-    return matchesQuery;
+  const filteredCommerces = commerceSource.filter((c) => {
+    const matchesQuery = !searching || (c.name || "").toLowerCase().includes(debouncedQuery.toLowerCase());
+    const matchesCategory = !selectedCategory || c.categoryId === selectedCategory;
+    return matchesQuery && matchesCategory;
   });
 
-  const isLoading = categoriesLoading || commercesLoading || productsLoading;
+  const baseLoading = categoriesLoading || commercesLoading || productsLoading;
+  const searchLoading = searching && (productSearch.isLoading || commerceSearch.isLoading);
+  const pendingQuery = query.trim() !== debouncedQuery;
+  const isLoading = pendingQuery || (searching ? searchLoading : baseLoading);
+  const searchError = searching && !pendingQuery && (productSearch.isError || commerceSearch.isError);
+  const showingPopular = !searching && !selectedCategory;
 
   return (
     <div className="mobile-container bg-gray-50 min-h-screen pb-safe-nav">
@@ -63,11 +111,16 @@ export default function CustomerSearch() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar productos o comercios..."
+              maxLength={100}
               autoFocus
               className="w-full h-10 pl-9 pr-9 bg-gray-100 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-[#2E7D32]/20"
             />
             {query && (
-              <button onClick={() => setQuery("")} className="absolute right-3 top-1/2 -translate-y-1/2">
+              <button
+                onClick={() => setQuery("")}
+                aria-label="Borrar búsqueda"
+                className="absolute right-3 top-1/2 -translate-y-1/2"
+              >
                 <X className="w-4 h-4 text-gray-400" />
               </button>
             )}
@@ -86,7 +139,7 @@ export default function CustomerSearch() {
           >
             Todos
           </button>
-          {categories.map((cat) => (
+          {(categories || []).map((cat) => (
             <button
               key={cat.id}
               onClick={() =>
@@ -112,14 +165,28 @@ export default function CustomerSearch() {
           <div className="flex justify-center items-center py-12">
             <Loader2 className="w-8 h-8 text-[#2E7D32] animate-spin" />
           </div>
-        ) : !query && !selectedCategory ? (
+        ) : searchError ? (
+          <div role="alert" className="rounded-xl bg-red-50 border border-red-100 p-4 text-center">
+            <p className="text-sm text-red-800">No pudimos completar la búsqueda. Revisá tu conexión e intentá de nuevo.</p>
+            <button
+              onClick={() => { void productSearch.refetch(); void commerceSearch.refetch(); }}
+              className="mt-2 h-9 px-4 rounded-lg bg-[#2E7D32] text-white text-xs font-semibold"
+            >
+              Reintentar
+            </button>
+          </div>
+        ) : showingPopular ? (
           <>
             <h2 className="text-base font-semibold text-gray-800 mb-3">Productos populares</h2>
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              {featuredProducts.slice(0, 6).map((product) => (
-                <ProductSearchCard key={product.id} product={product} />
-              ))}
-            </div>
+            {filteredProducts.length > 0 ? (
+              <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                {filteredProducts.slice(0, 6).map((product) => (
+                  <ProductSearchCard key={product.id} product={product} />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500 text-center py-8">Todavía no hay productos destacados.</p>
+            )}
           </>
         ) : (
           <>
@@ -162,7 +229,7 @@ export default function CustomerSearch() {
   );
 }
 
-function ProductSearchCard({ product }: { product: any }) {
+function ProductSearchCard({ product }: { product: SearchProduct }) {
   const navigate = useNavigate();
   const { addItem } = useCart();
 
@@ -188,8 +255,8 @@ function ProductSearchCard({ product }: { product: any }) {
                 commerceId: product.commerceId,
                 name: product.name,
                 price: product.price,
-                image: product.image,
-                commerceName: product.commerceName,
+                image: product.image ?? "",
+                commerceName: product.commerceName ?? "Comercio",
               });
             }}
             className="w-8 h-8 bg-[#2E7D32] text-white rounded-xl flex items-center justify-center hover:bg-[#1B5E20] active:scale-90 transition-transform shadow-sm"
@@ -202,7 +269,7 @@ function ProductSearchCard({ product }: { product: any }) {
   );
 }
 
-function CommerceSearchCard({ commerce }: { commerce: any }) {
+function CommerceSearchCard({ commerce }: { commerce: SearchCommerce }) {
   const navigate = useNavigate();
 
   return (

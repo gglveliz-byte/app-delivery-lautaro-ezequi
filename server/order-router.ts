@@ -1,14 +1,20 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery, customerQuery, merchantQuery, driverQuery, adminQuery } from "./middleware";
 import { getDb } from "./queries/connection";
-import { orders, orderItems, orderStatusHistory, products, drivers, commerces, customers, driverEarnings, orderCommerceStatus, appSettings } from "@db/schema";
+import { orders, orderItems, orderStatusHistory, products, drivers, commerces, customers, driverEarnings, orderCommerceStatus, orderCommerceFinancials, paymentReceipts, appSettings, orderConfirmations, incidents, orderCollections } from "@db/schema";
 import type { Order } from "@db/schema";
-import { eq, and, desc, sql, inArray } from "drizzle-orm";
-import { emit } from "./events";
+import { eq, and, desc, sql, inArray, isNull } from "drizzle-orm";
+import { emitInTx } from "./outbox";
 import { markOrderCommerceReady } from "./order-readiness";
 import { orderForParticipants, newOrderPayment, needsLegacyTransferApproval } from "./order-payment";
 import { lineTotalCents, moneyToCents, percentOfCents } from "@contracts/money";
+
+function destinationZone(address: string): string {
+  const parts = address.split(",").map((part) => part.trim()).filter(Boolean);
+  const zone = parts.length > 0 ? parts[parts.length - 1] : "";
+  return zone.length > 80 ? zone.slice(0, 80) : zone;
+}
 
 export const orderRouter = createRouter({
   create: customerQuery
@@ -25,8 +31,10 @@ export const orderRouter = createRouter({
         deliveryAddress: z.string().trim().min(3).max(500),
         deliveryLocation: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
         customerPhone: z.string(),
-        paymentMethod: z.enum(["cash", "transfer"]),
+        paymentMethod: z.enum(["cash", "transfer", "transfer_advance"]),
         notes: z.string().optional(),
+        // Referencia única del intento de compra (idempotencia y recuperación sin duplicados).
+        clientReference: z.string().trim().min(8).max(80).optional(),
       })
     )
     .mutation(async ({ input, ctx }) => {
@@ -34,6 +42,19 @@ export const orderRouter = createRouter({
         throw new Error("No puedes crear pedidos para otro cliente");
       }
       const db = getDb();
+      const clientReference = input.clientReference?.trim() || null;
+
+      // Reintento de un intento de compra ya confirmado (p. ej. se perdió la respuesta por red):
+      // se devuelve el pedido existente sin volver a validar stock ni duplicar efectos.
+      if (clientReference) {
+        const [existing] = await db.select().from(orders).where(eq(orders.clientReference, clientReference)).limit(1);
+        if (existing) {
+          if (existing.customerId !== ctx.customer!.id) {
+            throw new TRPCError({ code: "CONFLICT", message: "La referencia de compra ya fue utilizada." });
+          }
+          return { success: true, order: orderForParticipants(existing), replayed: true };
+        }
+      }
 
       let subtotalCents = 0;
       const commerceSubtotals = new Map<number, number>();
@@ -88,14 +109,18 @@ export const orderRouter = createRouter({
       }
       const payment = newOrderPayment(input.paymentMethod);
 
-      const result = await db.transaction(async (tx) => {
+      const runCreate = () => db.transaction(async (tx) => {
+        const totalValue = ((subtotalCents + deliveryFeeCents) / 100).toFixed(2);
         const [newOrder] = await tx.insert(orders).values({
           customerId: input.customerId,
           ...payment,
+          clientReference,
           subtotal: (subtotalCents / 100).toFixed(2),
           deliveryFee: (deliveryFeeCents / 100).toFixed(2),
           commission: (commissionCents / 100).toFixed(2),
-          total: ((subtotalCents + deliveryFeeCents) / 100).toFixed(2),
+          total: totalValue,
+          originalTotal: totalValue,
+          definitiveTotal: totalValue,
           deliveryAddress: input.deliveryAddress,
           deliveryLat: input.deliveryLocation?.lat.toFixed(8),
           deliveryLng: input.deliveryLocation?.lng.toFixed(8),
@@ -123,24 +148,61 @@ export const orderRouter = createRouter({
           notes: "Pedido recibido",
         });
 
-        // Create per-commerce status rows (preparing by default)
+        // Cada comercio empieza en "pending" hasta responder (aceptar/rechazar) su parte.
         for (const cId of commerceIds) {
           await tx.insert(orderCommerceStatus).values({
             orderId,
             commerceId: cId,
-            status: "preparing",
+            status: "pending",
           });
         }
+
+        // Congela la tasa de comisión de cada comercio para este pedido: cambios futuros
+        // de la configuración del comercio no alteran pedidos ya creados.
+        for (const cId of commerceIds) {
+          const rate = commissionRows.find((row) => row.id === cId)?.rate ?? "10.00";
+          const commerceSubtotal = commerceSubtotals.get(cId) ?? 0;
+          await tx.insert(orderCommerceFinancials).values({
+            orderId,
+            commerceId: cId,
+            subtotalCents: commerceSubtotal,
+            commissionRate: rate,
+            acceptedCents: commerceSubtotal,
+            commissionCents: percentOfCents(commerceSubtotal, rate),
+          });
+        }
+
+        // Eventos de negocio en el OUTBOX dentro de la misma transacción del pedido.
+        // Los comercios solo reciben el pedido cuando el pago está aprobado (o no requiere aprobación).
+        if (payment.status === "received") {
+          for (const cId of commerceIds) {
+            await emitInTx(tx, `commerce:${cId}`, { type: "new_order", orderId }, { idempotencyKey: `order:${orderId}:new_order:commerce:${cId}` });
+          }
+          await emitInTx(tx, "admin:alerts", { type: "new_order", orderId, message: `Nuevo pedido #${orderId} recibido.` }, { idempotencyKey: `order:${orderId}:alert:new_order` });
+        } else {
+          await emitInTx(tx, "admin:alerts", { type: "pending_transfer", orderId, message: `El pedido #${orderId} espera transferencia anticipada y comprobante.` }, { idempotencyKey: `order:${orderId}:alert:pending_transfer` });
+        }
+        await emitInTx(tx, "admin:dashboard", { type: "dashboard_update" }, { idempotencyKey: `order:${orderId}:admin_dashboard` });
 
         return newOrder;
       });
 
-      // Emit SSE events to notify commerces about new order
-      commerceIds.forEach(cId => {
-        emit(`commerce:${cId}`, { type: "new_order", orderId: result.id });
-      });
-
-      emit("admin:dashboard", { type: "dashboard_update" });
+      let result: Order;
+      try {
+        result = await runCreate();
+      } catch (error: unknown) {
+        const code = (error as { code?: string; cause?: { code?: string } })?.cause?.code ?? (error as { code?: string })?.code;
+        if (clientReference && code === "23505") {
+          const [existing] = await db.select().from(orders).where(eq(orders.clientReference, clientReference)).limit(1);
+          if (existing) {
+            if (existing.customerId !== ctx.customer!.id) {
+              throw new TRPCError({ code: "CONFLICT", message: "La referencia de compra ya fue utilizada." });
+            }
+            return { success: true, order: orderForParticipants(existing), replayed: true };
+          }
+        }
+        throw error;
+      }
 
       return { success: true, order: orderForParticipants(result) };
     }),
@@ -205,7 +267,37 @@ export const orderRouter = createRouter({
         status: commerceStatuses.find(cs => cs.commerceId === c.id)?.status || "preparing",
       }));
 
-      return { ...orderForParticipants(current), items, history, driver, commerces: commercesWithStatus, commerceStatuses };
+      const [latestReceipt] = await db.select({
+        id: paymentReceipts.id,
+        status: paymentReceipts.status,
+        reviewNote: paymentReceipts.reviewNote,
+        bankReference: paymentReceipts.bankReference,
+        amountCents: paymentReceipts.amountCents,
+        approvedAmountCents: paymentReceipts.approvedAmountCents,
+        reviewedAt: paymentReceipts.reviewedAt,
+        createdAt: paymentReceipts.createdAt,
+      }).from(paymentReceipts).where(eq(paymentReceipts.orderId, input.id)).orderBy(desc(paymentReceipts.id)).limit(1);
+
+      const [confirmation] = await db.select({
+        response: orderConfirmations.response,
+        comment: orderConfirmations.comment,
+        incidentId: orderConfirmations.incidentId,
+        createdAt: orderConfirmations.createdAt,
+      }).from(orderConfirmations).where(eq(orderConfirmations.orderId, input.id)).limit(1);
+
+      const [collectionRow] = await db.select({
+        method: orderCollections.method,
+        amountCents: orderCollections.amountCents,
+        reference: orderCollections.reference,
+        verified: orderCollections.verified,
+        confirmedAt: orderCollections.confirmedAt,
+      }).from(orderCollections).where(eq(orderCollections.orderId, input.id)).limit(1);
+
+      return {
+        ...orderForParticipants(current), items, history, driver, commerces: commercesWithStatus,
+        commerceStatuses, paymentReview: latestReceipt ?? null, confirmation: confirmation ?? null,
+        collection: collectionRow ?? null,
+      };
     }),
 
   getByCustomer: customerQuery
@@ -228,46 +320,81 @@ export const orderRouter = createRouter({
       return rows.map(orderForParticipants);
     }),
 
-  getAvailableForDriver: driverQuery.query(async () => {
+  // Fase 6: información previa a aceptar (sin exponer dirección exacta ni teléfono del cliente).
+  getAvailableForDriver: driverQuery.query(async ({ ctx }) => {
     const db = getDb();
-    const availableOrders = await db
-      .select({
-        id: orders.id,
-        customerId: orders.customerId,
-        status: orders.status,
-        subtotal: orders.subtotal,
-        deliveryFee: orders.deliveryFee,
-        total: orders.total,
-        paymentMethod: orders.paymentMethod,
-        transferRecipient: orders.transferRecipient,
-        deliveryAddress: orders.deliveryAddress,
-        customerPhone: orders.customerPhone,
-        notes: orders.notes,
-        createdAt: orders.createdAt,
-        commerceName: commerces.name,
-        commerceAddress: commerces.address,
-        commerceLat: commerces.lat,
-        commerceLng: commerces.lng,
-      })
-      .from(orders)
-      .leftJoin(orderItems, eq(orderItems.orderId, orders.id))
-      .leftJoin(commerces, eq(commerces.id, orderItems.commerceId))
-      .where(
-        and(
-          inArray(orders.status, ["ready_for_pickup"]),
-          sql`${orders.driverId} IS NULL`
-        )
-      )
+    const available = await db.select({
+      id: orders.id,
+      status: orders.status,
+      subtotal: orders.subtotal,
+      deliveryFee: orders.deliveryFee,
+      total: orders.total,
+      paymentMethod: orders.paymentMethod,
+      transferRecipient: orders.transferRecipient,
+      deliveryAddress: orders.deliveryAddress,
+      createdAt: orders.createdAt,
+    }).from(orders)
+      .where(and(inArray(orders.status, ["ready_for_pickup"]), isNull(orders.driverId)))
       .orderBy(orders.createdAt);
+    if (available.length === 0) return [];
 
-    const grouped = availableOrders.reduce((acc: any, o: any) => {
-      if (!acc[o.id]) {
-        acc[o.id] = { ...o, lat: o.commerceLat, lng: o.commerceLng };
+    const ids = available.map((order) => order.id);
+    const rows = await db.select({
+      orderId: orderItems.orderId,
+      commerceId: orderItems.commerceId,
+      name: commerces.name,
+      address: commerces.address,
+      lat: commerces.lat,
+      lng: commerces.lng,
+      status: orderCommerceStatus.status,
+    }).from(orderItems)
+      .innerJoin(commerces, eq(commerces.id, orderItems.commerceId))
+      .leftJoin(orderCommerceStatus, and(
+        eq(orderCommerceStatus.orderId, orderItems.orderId),
+        eq(orderCommerceStatus.commerceId, orderItems.commerceId),
+      ))
+      .where(and(inArray(orderItems.orderId, ids), isNull(orderItems.rejectedAt)));
+
+    const driverRate = ctx.driver.commissionRate ?? "75.00";
+    return available.map((order) => {
+      const commerceMap = new Map<number, { commerceId: number; name: string; status: string; ready: boolean }>();
+      for (const row of rows) {
+        if (row.orderId !== order.id || commerceMap.has(row.commerceId)) continue;
+        const status = row.status ?? "pending";
+        commerceMap.set(row.commerceId, { commerceId: row.commerceId, name: row.name, status, ready: status === "ready_for_pickup" });
       }
-      return acc;
-    }, {});
-
-    return Object.values(grouped);
+      const firstRow = rows.find((row) => row.orderId === order.id);
+      const commerceList = [...commerceMap.values()];
+      const chargeableToDriver = order.paymentMethod === "cash" || order.transferRecipient === "driver";
+      const collectCents = chargeableToDriver ? moneyToCents(order.total) : 0;
+      const earningsCents = percentOfCents(moneyToCents(order.deliveryFee ?? "0"), driverRate);
+      return {
+        id: order.id,
+        status: order.status,
+        subtotal: order.subtotal,
+        deliveryFee: order.deliveryFee,
+        total: order.total,
+        paymentMethod: order.paymentMethod,
+        transferRecipient: order.transferRecipient,
+        destinationZone: destinationZone(order.deliveryAddress),
+        createdAt: order.createdAt,
+        commerceName: commerceList.map((commerce) => commerce.name).join(", "),
+        commerceCount: commerceList.length,
+        commerces: commerceList,
+        allReady: commerceList.every((commerce) => commerce.ready),
+        lat: firstRow?.lat ?? null,
+        lng: firstRow?.lng ?? null,
+        estimatedEarningsCents: earningsCents,
+        estimatedEarnings: (earningsCents / 100).toFixed(2),
+        amountToCollectCents: collectCents,
+        amountToCollect: (collectCents / 100).toFixed(2),
+        isPrepaid: !chargeableToDriver,
+        mustNotAdvance: true,
+        commerceAddress: firstRow?.address ?? "",
+        commerceLat: firstRow?.lat ?? null,
+        commerceLng: firstRow?.lng ?? null,
+      };
+    });
   }),
 
   updateStatus: publicQuery
@@ -312,14 +439,18 @@ export const orderRouter = createRouter({
         }
         if (!driverTransition && !merchantTransition) throw new TRPCError({ code: "FORBIDDEN" });
 
-        const updateData: Partial<Order> = { status: input.status, updatedAt: new Date() };
+        const frozenDriverRate = order.driverRateSnapshot ?? ctx.driver?.commissionRate ?? "75.00";
+        const updateData: Partial<Order> = {
+          status: input.status,
+          updatedAt: new Date(),
+          ...(input.status === "delivered" && input.driverId ? { driverRateSnapshot: frozenDriverRate } : {}),
+        };
 
         if (input.status === "delivered" && input.driverId) {
           if (order.deliveryFee) {
-            const driver = ctx.driver;
             const driverShareCents = percentOfCents(
               moneyToCents(order.deliveryFee),
-              driver?.commissionRate || "75.00",
+              frozenDriverRate,
             );
 
             const today = new Date().toISOString().split("T")[0];
@@ -345,12 +476,29 @@ export const orderRouter = createRouter({
         });
 
         const updated = await tx.select().from(orders).where(eq(orders.id, input.id));
+        const transitionKey = `order:${input.id}:transition:${order.status}->${input.status}`;
+        await emitInTx(tx, `order:${input.id}`, { type: "status_update", status: input.status, driverId: input.driverId }, { idempotencyKey: `${transitionKey}:order` });
+        if (input.status === "delivered") {
+          await emitInTx(tx, "admin:alerts", { type: "order_delivered", orderId: input.id, message: `Pedido #${input.id} entregado.` }, { idempotencyKey: `${transitionKey}:admin` });
+          const deliveredShops = await tx.selectDistinct({ commerceId: orderItems.commerceId }).from(orderItems).where(eq(orderItems.orderId, input.id));
+          for (const shop of deliveredShops) {
+            await emitInTx(tx, `commerce:${shop.commerceId}`, { type: "order_delivered", orderId: input.id }, { idempotencyKey: `${transitionKey}:commerce:${shop.commerceId}` });
+          }
+        }
+        if (input.status === "cancelled") {
+          await emitInTx(tx, "admin:alerts", { type: "order_cancelled", orderId: input.id, message: `Pedido #${input.id} cancelado.` }, { idempotencyKey: `${transitionKey}:admin` });
+          const cancelledShops = await tx.selectDistinct({ commerceId: orderItems.commerceId }).from(orderItems).where(eq(orderItems.orderId, input.id));
+          for (const shop of cancelledShops) {
+            await emitInTx(tx, `commerce:${shop.commerceId}`, { type: "order_cancelled", orderId: input.id }, { idempotencyKey: `${transitionKey}:commerce:${shop.commerceId}` });
+          }
+          if (order.driverId) {
+            await emitInTx(tx, `driver:${order.driverId}`, { type: "order_cancelled", orderId: input.id }, { idempotencyKey: `${transitionKey}:driver` });
+          }
+        }
+        await emitInTx(tx, "admin:dashboard", { type: "dashboard_update" }, { idempotencyKey: `${transitionKey}:dashboard` });
 
         return updated[0];
       });
-
-      emit(`order:${input.id}`, { type: "status_update", status: input.status, driverId: input.driverId });
-      emit("admin:dashboard", { type: "dashboard_update" });
 
       return orderForParticipants(result);
     }),
@@ -403,8 +551,7 @@ export const orderRouter = createRouter({
             ...merchantOrder,
             items: orderItemsForOrder, 
             customerName, 
-            myCommerceStatus: order[0].status === "received"
-              ? "received" : myCommerceStatus?.status || "preparing",
+            myCommerceStatus: myCommerceStatus?.status || (order[0].status === "received" ? "pending" : order[0].status),
             total: commerceTotal.toFixed(2),
             commerceCommission
           });
@@ -437,14 +584,79 @@ export const orderRouter = createRouter({
           status: "pending_payment",
           notes: "Comprobante re-subido por el cliente",
         });
-        
+        const resubmitKey = `order:${input.orderId}:legacy_receipt:${Date.now()}`;
+        await emitInTx(tx, `order:${input.orderId}`, { type: "status_update", status: "pending_payment" }, { idempotencyKey: `${resubmitKey}:order` });
+        await emitInTx(tx, "admin:alerts", { type: "payment_receipt", orderId: input.orderId, message: `Nuevo comprobante para el pedido #${input.orderId}.` }, { idempotencyKey: `${resubmitKey}:alert` });
+        await emitInTx(tx, "admin:dashboard", { type: "dashboard_update" }, { idempotencyKey: `${resubmitKey}:dashboard` });
+
         return updated[0];
       });
-      
-      emit(`order:${input.orderId}`, { type: "status_update", status: "pending_payment" });
-      emit("admin:dashboard", { type: "dashboard_update" });
-      
+
       return orderForParticipants(result);
+    }),
+
+  // Confirmación adicional y opcional del cliente tras la entrega (T23–T25).
+  // No bloquea ni modifica la entrega; un problema genera una incidencia administrativa.
+  confirmDelivery: customerQuery
+    .input(z.object({
+      orderId: z.number().int().positive(),
+      response: z.enum(["received", "problem"]),
+      comment: z.string().trim().max(1000).optional(),
+    }))
+    .mutation(async ({ input, ctx }) => {
+      const db = getDb();
+      try {
+        return await db.transaction(async (tx) => {
+          const [order] = await tx.select().from(orders).where(eq(orders.id, input.orderId)).for("update");
+          if (!order || order.customerId !== ctx.customer!.id) {
+            throw new TRPCError({ code: "NOT_FOUND", message: "Pedido no encontrado." });
+          }
+          if (order.status !== "delivered") {
+            throw new TRPCError({ code: "CONFLICT", message: "Solo puedes confirmar la recepción de un pedido entregado." });
+          }
+          const [existing] = await tx.select({ id: orderConfirmations.id }).from(orderConfirmations)
+            .where(eq(orderConfirmations.orderId, order.id)).limit(1);
+          if (existing) {
+            throw new TRPCError({ code: "CONFLICT", message: "La recepción de este pedido ya fue registrada." });
+          }
+
+          let incidentId: number | null = null;
+          const response = input.response;
+          if (response === "problem") {
+            const detail = input.comment?.trim() || "El cliente reportó un problema con el pedido entregado.";
+            const [incident] = await tx.insert(incidents).values({
+              orderId: order.id,
+              reportedByType: "customer",
+              reportedById: ctx.customer!.id,
+              reportedByName: `${ctx.customer!.firstName} ${ctx.customer!.lastName}`.trim() || "Cliente",
+              category: "order_issue",
+              description: detail,
+            }).returning({ id: incidents.id });
+            incidentId = incident.id;
+            await emitInTx(tx, "admin:alerts", {
+              type: "incident", orderId: order.id,
+              message: `Incidencia #${incident.id} en el pedido #${order.id}: problema reportado tras la entrega.`,
+            }, { idempotencyKey: `order:${order.id}:confirmation:incident` });
+          }
+
+          await tx.insert(orderConfirmations).values({
+            orderId: order.id, customerId: ctx.customer!.id, response, comment: input.comment?.trim() || null, incidentId,
+          });
+          await tx.insert(orderStatusHistory).values({
+            orderId: order.id, status: "delivered",
+            notes: response === "received"
+              ? "Confirmación del cliente: recibió el pedido correctamente"
+              : "Confirmación del cliente: reportó un problema tras la entrega",
+          });
+          await emitInTx(tx, `order:${order.id}`, { type: "delivery_confirmed", response }, { idempotencyKey: `order:${order.id}:confirmation` });
+          await emitInTx(tx, "admin:dashboard", { type: "dashboard_update" }, { idempotencyKey: `order:${order.id}:confirmation:dashboard` });
+          return { success: true, response, incidentId };
+        });
+      } catch (error: unknown) {
+        const code = (error as { code?: string; cause?: { code?: string } })?.cause?.code ?? (error as { code?: string })?.code;
+        if (code === "23505") throw new TRPCError({ code: "CONFLICT", message: "La recepción de este pedido ya fue registrada." });
+        throw error;
+      }
     }),
 
   list: adminQuery.query(async () => {

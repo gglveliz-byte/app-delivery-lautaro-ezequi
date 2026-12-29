@@ -11,6 +11,7 @@ import { setAdminCookie, clearAdminCookie, verifyAdminRefreshToken } from "./adm
 import { setDriverCookies, clearDriverCookies, verifyDriverRefreshToken } from "./driver-auth";
 import { setMerchantCookie, clearMerchantCookie, verifyMerchantRefreshToken } from "./merchant-auth";
 import { clearCustomerCookies, setCustomerCookies, verifyRefreshToken } from "./customer-auth";
+import { unlinkSessionDevices } from "./lib/device-tokens";
 import {
   clearLoginFailures,
   loginAttemptKey,
@@ -108,6 +109,9 @@ export const loginRouter = createRouter({
           const valid = await bcrypt.compare(input.password, driver.passwordHash);
           if (valid) {
             clearLoginFailures(attemptKey);
+            if (driver.active === false) {
+              return { success: false, message: "Cuenta desactivada. Contacta con administración." };
+            }
             await setDriverCookies(ctx.resHeaders, ctx.req.headers, driver.id);
             return {
               success: true,
@@ -138,14 +142,21 @@ export const loginRouter = createRouter({
     return { authenticated: false, role: null, user: null };
   }),
 
-  logout: publicQuery.mutation(async ({ ctx }) => {
-    clearAdminCookie(ctx.resHeaders);
-    clearDriverCookies(ctx.resHeaders);
-    clearMerchantCookie(ctx.resHeaders);
-    clearCustomerCookies(ctx.resHeaders);
-    clearCommercialCookie(ctx.resHeaders, ctx.req.headers);
-    return { success: true };
-  }),
+  logout: publicQuery
+    .input(z.object({ token: z.string().max(4096).optional() }).optional())
+    .mutation(async ({ ctx, input }) => {
+      try {
+        await unlinkSessionDevices(ctx, input?.token);
+      } catch (err) {
+        console.error("[login.logout] No se pudieron desvincular dispositivos:", err);
+      }
+      clearAdminCookie(ctx.resHeaders);
+      clearDriverCookies(ctx.resHeaders);
+      clearMerchantCookie(ctx.resHeaders);
+      clearCustomerCookies(ctx.resHeaders);
+      clearCommercialCookie(ctx.resHeaders, ctx.req.headers);
+      return { success: true };
+    }),
 
   refresh: publicQuery.mutation(async ({ ctx }) => {
     const raw = ctx.req.headers.get("cookie") || "";
@@ -171,8 +182,11 @@ export const loginRouter = createRouter({
     if (driverRefresh) {
       const driverId = await verifyDriverRefreshToken(driverRefresh);
       if (driverId) {
-        await setDriverCookies(ctx.resHeaders, ctx.req.headers, driverId);
-        return { success: true, role: "driver" };
+        const [driver] = await getDb().select({ active: drivers.active }).from(drivers).where(eq(drivers.id, driverId));
+        if (driver && driver.active !== false) {
+          await setDriverCookies(ctx.resHeaders, ctx.req.headers, driverId);
+          return { success: true, role: "driver" };
+        }
       }
     }
 

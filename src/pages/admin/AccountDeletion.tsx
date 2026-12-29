@@ -8,8 +8,8 @@ const stamp = (date: Date) => date.toLocaleString("es-EC", { dateStyle: "short",
 type Action = "verify" | "processed" | "rejected";
 const attestations: Record<Action, string> = {
   verify: "Comprobé que esta persona controla el contacto registrado en la cuenta. No me basé solo en el dato de este formulario.",
-  processed: "Ya ejecuté la baja por el procedimiento autorizado y comuniqué el resultado al titular. Esta acción solo cierra el folio.",
-  rejected: "La solicitud no pudo verificarse o no corresponde. La cuenta no se borrará al cerrar el folio.",
+  processed: "Confirmo la baja del titular. Al confirmar, el sistema despersonaliza la cuenta, desactiva sus accesos y dispositivos, y conserva pedidos y movimientos contables.",
+  rejected: "La solicitud no pudo verificarse o no corresponde. La cuenta no se modificará al cerrar el folio.",
 };
 
 export default function AccountDeletion() {
@@ -36,7 +36,7 @@ export default function AccountDeletion() {
     <section className="mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-6">
       <header>
         <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">Solicitudes de baja</h1>
-        <p className="mt-1 text-sm text-gray-600">Verifica la identidad con el contacto registrado antes de procesar una baja. Esta bandeja no borra cuentas.</p>
+        <p className="mt-1 text-sm text-gray-600">Verifica la identidad con el contacto registrado antes de procesar una baja. Al marcar una solicitud como procesada se ejecuta la baja real: la cuenta se despersonaliza y se cierran sus accesos; los pedidos y movimientos contables se conservan.</p>
       </header>
       <div className="flex flex-wrap gap-2">
         {[false, true].map((item) => <button type="button" key={String(item)} aria-pressed={closed === item} disabled={busy}
@@ -52,14 +52,14 @@ export default function AccountDeletion() {
           {query.data.rows.map((row) => <li key={row.id} className="space-y-3 rounded-xl border bg-white p-4 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-bold">{roleNames[row.accountRole] ?? row.accountRole} <span className="ml-1 font-normal text-gray-600">· {stamp(row.createdAt)}</span></p>
-              <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold">{row.outcome === "processed" ? "Procesada" : row.outcome === "rejected" ? "Cerrada sin borrar" : row.verifiedAt ? "Identidad verificada" : "Por verificar"}</span>
+              <span className="rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold">{row.outcome === "processed" ? (row.executedAt ? "Procesada · cuenta dada de baja" : "Procesada · baja pendiente de ejecución") : row.outcome === "rejected" ? "Cerrada sin borrar" : row.verifiedAt ? "Identidad verificada" : "Por verificar"}</span>
             </div>
             <p className="break-all font-mono text-xs text-gray-600">Folio: {row.reference}</p>
             {row.accountContact && <p className="break-all"><strong>Contacto declarado:</strong> {row.accountContact}</p>}
             {row.closedAt && <p className="text-xs text-gray-600">Cierre: {stamp(row.closedAt)}</p>}
             {!row.closedAt && <div className="flex flex-wrap gap-2">
               {row.verifiedAt
-                ? <button type="button" className={button} disabled={busy} onClick={() => select(row.id, "processed")}>Marcar procesada</button>
+                ? <button type="button" className={button} disabled={busy} onClick={() => select(row.id, "processed")}>Ejecutar baja</button>
                 : <button type="button" className={button} disabled={busy} onClick={() => select(row.id, "verify")}>Registrar verificación</button>}
               <button type="button" className={button} disabled={busy} onClick={() => select(row.id, "rejected")}>Cerrar sin borrar</button>
             </div>}

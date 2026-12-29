@@ -11,6 +11,11 @@ import { commercialRouter } from "./commercial-router";
 import { adminRouter } from "./admin-router";
 import { categoryRouter } from "./category-router";
 import { settingsRouter } from "./settings-router";
+import { claimRouter } from "./claim-router";
+import { paymentRouter } from "./payment-router";
+import { incidentRouter } from "./incident-router";
+import { settlementRouter } from "./settlement-router";
+import { sessionRouter } from "./session-router";
 import { createRouter, publicQuery } from "./middleware";
 
 export const appRouter = createRouter({
@@ -24,6 +29,11 @@ export const appRouter = createRouter({
   chat: chatRouter,
   admin: adminRouter,
   accountDeletion: accountDeletionRouter,
+  claim: claimRouter,
+  payment: paymentRouter,
+  incident: incidentRouter,
+  settlement: settlementRouter,
+  session: sessionRouter,
   neuroConnector: neuroConnectorRouter,
   commercial: commercialRouter,
   category: categoryRouter,

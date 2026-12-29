@@ -99,6 +99,55 @@
       "when": 1796858503148,
       "tag": "0013_customer_otp_provider_id",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798556046159,
+      "tag": "0014_cooing_mach_iv",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798557176573,
+      "tag": "0015_clean_cobalt_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798557817652,
+      "tag": "0016_safe_tomorrow_man",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798558638417,
+      "tag": "0017_clammy_scalphunter",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798559300649,
+      "tag": "0018_previous_grey_gargoyle",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798560025852,
+      "tag": "0019_natural_bishop",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798560607102,
+      "tag": "0020_slow_turbo",
+      "breakpoints": true
     }
   ]
 }

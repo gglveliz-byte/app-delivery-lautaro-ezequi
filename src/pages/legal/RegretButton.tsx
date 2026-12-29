@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, Undo2, ShieldAlert, CheckCircle2, Copy, Check, ShieldCheck } from "lucide-react";
+import { trpcMutate } from "@/hooks/useDeliveryData";
 
 export default function RegretButton() {
   const navigate = useNavigate();
@@ -13,23 +14,29 @@ export default function RegretButton() {
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.fullName || !form.phone || !form.orderId) return;
 
     setLoading(true);
-    setTimeout(() => {
-      const randomSuffix = Math.floor(100000 + Math.random() * 900000);
-      const code = `ARR-AR-${new Date().getFullYear()}-${randomSuffix}`;
-      setSubmittedCode(code);
+    setError("");
+    try {
+      const result = await trpcMutate<{ reference: string }>("claim.create", {
+        type: "regret",
+        country: "ar",
+        name: form.fullName,
+        contact: form.phone,
+        orderReference: form.orderId,
+        detail: form.reason.trim() || undefined,
+      });
+      setSubmittedCode(result.reference);
+    } catch {
+      setError("No se pudo registrar la solicitud en el servidor. Revisa tu conexión e inténtalo nuevamente.");
+    } finally {
       setLoading(false);
-      try {
-        const stored = JSON.parse(localStorage.getItem("qs_regret_requests") || "[]");
-        stored.push({ code, ...form, timestamp: new Date().toISOString() });
-        localStorage.setItem("qs_regret_requests", JSON.stringify(stored));
-      } catch {}
-    }, 500);
+    }
   };
 
   const copyCode = () => {
@@ -187,6 +194,12 @@ export default function RegretButton() {
                   className="w-full p-3 border border-gray-200 rounded-xl text-xs sm:text-sm focus:border-[#2E7D32] focus:ring-1 focus:ring-[#2E7D32] outline-none resize-none"
                 />
               </div>
+
+              {error && (
+                <p role="alert" className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
+                  {error}
+                </p>
+              )}
 
               <button
                 type="submit"

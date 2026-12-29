@@ -2,53 +2,48 @@ import * as jose from "jose";
 import { getDb } from "./queries/connection";
 import { drivers } from "@db/schema";
 import { eq } from "drizzle-orm";
-import { env } from "./lib/env";
 import { getSessionCookieOptions } from "./lib/cookies";
+import { getSigningKey, verifyJwtWithRotation } from "./lib/jwt-secrets";
+import { issueSessionClaims, sessionClaimsValid } from "./session-store";
 
 const JWT_ALG = "HS256";
 const ACCESS_EXPIRY = "24 hours";
 const REFRESH_EXPIRY = "30 days";
 
 export async function signDriverTokens(driverId: number) {
-  const secret = new TextEncoder().encode(env.appSecret);
-  const accessPayload = { driverId, type: "access" };
-  const refreshPayload = { driverId, type: "refresh", jti: crypto.randomUUID() };
+  const session = await issueSessionClaims("driver", driverId);
+  const accessPayload = { driverId, type: "access", ...session };
+  const refreshPayload = { driverId, type: "refresh", jti: crypto.randomUUID(), ...session };
 
   const [access, refresh] = await Promise.all([
     new jose.SignJWT(accessPayload)
       .setProtectedHeader({ alg: JWT_ALG })
       .setIssuedAt()
       .setExpirationTime(ACCESS_EXPIRY)
-      .sign(secret),
+      .sign(getSigningKey()),
     new jose.SignJWT(refreshPayload)
       .setProtectedHeader({ alg: JWT_ALG })
       .setIssuedAt()
       .setExpirationTime(REFRESH_EXPIRY)
-      .sign(secret),
+      .sign(getSigningKey()),
   ]);
   return { access, refresh };
 }
 
 export async function verifyDriverToken(token: string): Promise<number | null> {
-  const secret = new TextEncoder().encode(env.appSecret);
-  try {
-    const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "access") return null;
-    return payload.driverId as number;
-  } catch {
-    return null;
-  }
+  const payload = await verifyJwtWithRotation(token);
+  if (!payload || payload.type !== "access") return null;
+  const driverId = payload.driverId as number;
+  if (!(await sessionClaimsValid("driver", driverId, payload))) return null;
+  return driverId;
 }
 
 export async function verifyDriverRefreshToken(token: string): Promise<number | null> {
-  const secret = new TextEncoder().encode(env.appSecret);
-  try {
-    const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "refresh") return null;
-    return payload.driverId as number;
-  } catch {
-    return null;
-  }
+  const payload = await verifyJwtWithRotation(token);
+  if (!payload || payload.type !== "refresh") return null;
+  const driverId = payload.driverId as number;
+  if (!(await sessionClaimsValid("driver", driverId, payload))) return null;
+  return driverId;
 }
 
 function serializeCookie(name: string, value: string, opts: Record<string, string | number | boolean | Date>): string {

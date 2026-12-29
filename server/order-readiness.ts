@@ -1,8 +1,8 @@
-import { TRPCError } from "@trpc/server";
+﻿import { TRPCError } from "@trpc/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { commerces, drivers, orderCommerceStatus, orderItems, orders, orderStatusHistory } from "@db/schema";
-import { emit } from "./events";
+import { emitInTx } from "./outbox";
 import { merchantQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 
@@ -34,11 +34,14 @@ export const markOrderCommerceReady = merchantQuery
       if (!["received", "accepted", "preparing", "driver_assigned", "ready_for_pickup"].includes(order.status)) {
         throw new TRPCError({ code: "CONFLICT", message: "El pedido no está en preparación." });
       }
-      if (shop.status !== "preparing" && shop.status !== "ready_for_pickup") {
+      // "pending" y "accepted" se aceptan para no romper el flujo existente que marca listo directamente.
+      const shopStatus = shop.status ?? "pending";
+      if (!["pending", "accepted", "preparing", "ready_for_pickup"].includes(shopStatus)) {
         throw new TRPCError({ code: "CONFLICT", message: "El comercio no está en preparación." });
       }
 
-      if (shop.status === "preparing") {
+      const shopChanged = shopStatus !== "ready_for_pickup";
+      if (shopChanged) {
         await tx.update(orderCommerceStatus).set({ status: "ready_for_pickup", updatedAt: new Date() })
           .where(and(eq(orderCommerceStatus.orderId, orderId), eq(orderCommerceStatus.commerceId, commerceId)));
       }
@@ -51,22 +54,29 @@ export const markOrderCommerceReady = merchantQuery
         await tx.insert(orderStatusHistory).values({ orderId, status: "ready_for_pickup", notes: "Todos los comercios listos para retirar" });
       }
 
-      return { allReady, becameReady, shopChanged: shop.status === "preparing", driverId: order.driverId };
+      // Eventos en el outbox, dentro de la misma transacción del cambio de estado.
+      if (shopChanged) {
+        const readyKey = `order:${orderId}:commerce_ready:${commerceId}`;
+        await emitInTx(tx, `commerce:${commerceId}`, { type: "commerce_ready", orderId }, { idempotencyKey: `${readyKey}:commerce` });
+        await emitInTx(tx, `order:${orderId}`, { type: "commerce_ready", commerceId }, { idempotencyKey: `${readyKey}:order` });
+        await emitInTx(tx, "admin:dashboard", { type: "dashboard_update" }, { idempotencyKey: `${readyKey}:dashboard` });
+      }
+      if (becameReady) {
+        const readyKey = `order:${orderId}:ready_for_pickup:${commerceId}`;
+        if (order.driverId !== null) {
+          await emitInTx(tx, `driver:${order.driverId}`, { type: "order_assigned", orderId }, { idempotencyKey: `${readyKey}:driver:${order.driverId}` });
+        } else {
+          const onlineDrivers = await tx.select({ id: drivers.id }).from(drivers)
+            .where(and(eq(drivers.status, "online"), eq(drivers.active, true)));
+          for (const driver of onlineDrivers) {
+            await emitInTx(tx, `driver:${driver.id}`, { type: "new_available", orderId }, { idempotencyKey: `${readyKey}:available:${driver.id}` });
+          }
+        }
+        await emitInTx(tx, `order:${orderId}`, { type: "status_update", status: "ready_for_pickup", driverId: order.driverId }, { idempotencyKey: `${readyKey}:order` });
+      }
+
+      return { allReady, becameReady, shopChanged, driverId: order.driverId };
     });
 
-    if (result.shopChanged) {
-      emit(`commerce:${commerceId}`, { type: "commerce_ready", orderId });
-      emit(`order:${orderId}`, { type: "commerce_ready", commerceId });
-      emit("admin:dashboard", { type: "dashboard_update" });
-    }
-    if (result.becameReady) {
-      if (result.driverId !== null) {
-        emit(`driver:${result.driverId}`, { type: "order_assigned", orderId });
-      } else {
-        const onlineDrivers = await db.select({ id: drivers.id }).from(drivers).where(eq(drivers.status, "online"));
-        onlineDrivers.forEach(({ id }) => emit(`driver:${id}`, { type: "new_available", orderId }));
-      }
-      emit(`order:${orderId}`, { type: "status_update", status: "ready_for_pickup", driverId: result.driverId });
-    }
     return { allReady: result.allReady };
   });

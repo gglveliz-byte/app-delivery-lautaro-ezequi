@@ -31,6 +31,11 @@ export default function DriverEarnings() {
     enabled: Boolean(driverId),
     refetchInterval: 15_000,
   });
+  const summary = trpc.driver.earningsSummary.useQuery(undefined, {
+    enabled: Boolean(driverId),
+    refetchInterval: 15_000,
+  });
+  const formatCents = (cents: number | undefined) => `$${(Number(cents || 0) / 100).toFixed(2)}`;
   useDriverEvents(driverId ?? undefined, utils);
 
   const dailyHistory = useMemo(() => {
@@ -119,6 +124,31 @@ export default function DriverEarnings() {
       </div>
 
       <div className="px-4 mt-4">
+        <div className="bg-white rounded-xl card-shadow p-4">
+          <h2 className="text-sm font-semibold text-gray-800 mb-2">Resumen de dinero</h2>
+          {summary.isError ? (
+            <p role="alert" className="text-xs text-red-700">No se pudo cargar el resumen de dinero.</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              {([
+                ["Dinero recaudado", summary.data?.collectedCents],
+                ["Ganancias propias", summary.data?.earningsCents],
+                ["Pendiente de rendir", summary.data?.remittancePendingCents],
+                ["Ya rendido", summary.data?.remittedCents],
+                ["Ganancias por recibir", summary.data?.pendingToReceiveCents],
+                ["Ganancias ya recibidas", summary.data?.receivedCents],
+              ] as Array<[string, number | undefined]>).map(([label, value]) => (
+                <div key={label} className="rounded-lg bg-gray-50 p-2">
+                  <p className="text-gray-500">{label}</p>
+                  <p className="font-bold text-gray-900 tabular-nums">{formatCents(value)}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="px-4 mt-4">
         <div className="bg-white rounded-xl card-shadow p-5">
           <p className="text-sm text-gray-500 mb-1">Comisión pendiente con Ya Llega</p>
           <p className="text-2xl font-bold text-gray-800">
@@ -195,6 +225,29 @@ export default function DriverEarnings() {
             <div className="p-6 text-center">
               <p className="text-gray-500 text-sm">Sin historial de ganancias</p>
             </div>
+          )}
+        </div>
+      </div>
+
+      {/* Liquidaciones del repartidor */}
+      <div className="px-4 mt-6">
+        <h2 className="text-base font-semibold text-gray-800 mb-3">Liquidaciones</h2>
+        <div className="bg-white rounded-xl card-shadow divide-y divide-gray-50">
+          {summary.data?.settlements?.length ? (
+            summary.data.settlements.map((item) => (
+              <div key={item.id} className="p-4 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-800 break-all">{item.reference}</p>
+                  <p className="text-gray-500">
+                    {new Date(item.periodStart).toLocaleDateString("es-ES")} – {new Date(item.periodEnd).toLocaleDateString("es-ES")} ·{" "}
+                    {item.status === "pending_review" ? "Pendiente" : item.status === "confirmed" ? "Confirmada" : "Cancelada"}
+                  </p>
+                </div>
+                <span className="font-bold text-[#2E7D32] shrink-0">{formatCents(item.amountCents)}</span>
+              </div>
+            ))
+          ) : (
+            <p className="p-4 text-sm text-gray-500 text-center">Sin liquidaciones todavía</p>
           )}
         </div>
       </div>

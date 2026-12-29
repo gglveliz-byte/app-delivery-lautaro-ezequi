@@ -2,8 +2,9 @@ import * as jose from "jose";
 import { getDb } from "./queries/connection";
 import { customers } from "@db/schema";
 import { eq } from "drizzle-orm";
-import { env } from "./lib/env";
 import { getSessionCookieOptions } from "./lib/cookies";
+import { getSigningKey, verifyJwtWithRotation } from "./lib/jwt-secrets";
+import { issueSessionClaims, sessionClaimsValid } from "./session-store";
 
 const JWT_ALG = "HS256";
 const ACCESS_EXPIRY = "15 minutes";
@@ -12,45 +13,39 @@ const REFRESH_EXPIRY = "30 days";
 const CUSTOMER_OTP_AUTH = "customer-otp-v1";
 
 export async function signCustomerTokens(customerId: number) {
-  const secret = new TextEncoder().encode(env.appSecret);
-  const accessPayload = { customerId, type: "access", auth: CUSTOMER_OTP_AUTH };
-  const refreshPayload = { customerId, type: "refresh", auth: CUSTOMER_OTP_AUTH, jti: crypto.randomUUID() };
+  const session = await issueSessionClaims("customer", customerId);
+  const accessPayload = { customerId, type: "access", auth: CUSTOMER_OTP_AUTH, ...session };
+  const refreshPayload = { customerId, type: "refresh", auth: CUSTOMER_OTP_AUTH, jti: crypto.randomUUID(), ...session };
 
   const [access, refresh] = await Promise.all([
     new jose.SignJWT(accessPayload)
       .setProtectedHeader({ alg: JWT_ALG })
       .setIssuedAt()
       .setExpirationTime(ACCESS_EXPIRY)
-      .sign(secret),
+      .sign(getSigningKey()),
     new jose.SignJWT(refreshPayload)
       .setProtectedHeader({ alg: JWT_ALG })
       .setIssuedAt()
       .setExpirationTime(REFRESH_EXPIRY)
-      .sign(secret),
+      .sign(getSigningKey()),
   ]);
   return { access, refresh };
 }
 
 export async function verifyAccessToken(token: string): Promise<number | null> {
-  const secret = new TextEncoder().encode(env.appSecret);
-  try {
-    const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "access" || payload.auth !== CUSTOMER_OTP_AUTH) return null;
-    return payload.customerId as number;
-  } catch {
-    return null;
-  }
+  const payload = await verifyJwtWithRotation(token);
+  if (!payload || payload.type !== "access" || payload.auth !== CUSTOMER_OTP_AUTH) return null;
+  const customerId = payload.customerId as number;
+  if (!(await sessionClaimsValid("customer", customerId, payload))) return null;
+  return customerId;
 }
 
 export async function verifyRefreshToken(token: string): Promise<number | null> {
-  const secret = new TextEncoder().encode(env.appSecret);
-  try {
-    const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "refresh" || payload.auth !== CUSTOMER_OTP_AUTH) return null;
-    return payload.customerId as number;
-  } catch {
-    return null;
-  }
+  const payload = await verifyJwtWithRotation(token);
+  if (!payload || payload.type !== "refresh" || payload.auth !== CUSTOMER_OTP_AUTH) return null;
+  const customerId = payload.customerId as number;
+  if (!(await sessionClaimsValid("customer", customerId, payload))) return null;
+  return customerId;
 }
 
 function serializeCookie(name: string, value: string, opts: Record<string, string | number | boolean | Date>): string {

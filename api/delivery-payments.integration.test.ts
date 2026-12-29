@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import {
-  categories, commissionEntries, commerces, customers, drivers, driverEarnings, orders, products, users,
+  categories, commissionEntries, commerces, customers, drivers, driverEarnings, financialMovements,
+  orderCommerceFinancials, orders, products, users,
 } from "@db/schema";
 
 const testUrl = process.env.YALLEGA_COMMERCIAL_TEST_DB_URL;
@@ -55,8 +56,8 @@ describe.skipIf(!disposable)("transferencia directa y liquidación de punta a pu
       const adminOrders = await adminApi.admin.orders();
       expect(adminOrders.find((order) => order.id === transfer.id)).toMatchObject({ paymentMethod: "transfer" });
 
-      await db.update(orders).set({ driverId: driver.id, status: "on_the_way" })
-        .where(inArray(orders.id, ids));
+      // Un repartidor solo puede tener un pedido activo: primero se entrega la transferencia y luego el efectivo.
+      await db.update(orders).set({ driverId: driver.id, status: "on_the_way" }).where(eq(orders.id, transfer.id));
       expect(await driverApi.order.getById({ id: transfer.id })).toMatchObject({
         paymentMethod: "transfer", transferRecipient: "driver", deliveryLat: "-34.12345678", deliveryLng: "-58.56789123",
       });
@@ -64,6 +65,7 @@ describe.skipIf(!disposable)("transferencia directa y liquidación de punta a pu
       const [entry] = (await adminApi.admin.commissions()).filter(
         (row) => row.orderId === transfer.id && row.partyType === "commerce");
       expect(entry).toMatchObject({ direction: "collect", amount: "10.00", settled: false });
+      await db.update(orders).set({ driverId: driver.id, status: "on_the_way" }).where(eq(orders.id, cash.id));
       await adminApi.admin.updateOrderStatus({ id: cash.id, status: "delivered" });
       const settle = { partyType: "commerce" as const, partyId: store.id, direction: "collect" as const, entryIds: [entry.id] };
       expect(await adminApi.admin.settleCommissions(settle)).toEqual({ settledCount: 1 });
@@ -73,8 +75,10 @@ describe.skipIf(!disposable)("transferencia directa y liquidación de punta a pu
       expect(next).toMatchObject({ settled: false, amount: "10.00" });
     } finally {
       if (ids.length) {
+        await db.delete(financialMovements).where(inArray(financialMovements.orderId, ids));
         await db.delete(commissionEntries).where(inArray(commissionEntries.orderId, ids));
         await db.delete(driverEarnings).where(inArray(driverEarnings.orderId, ids));
+        await db.delete(orderCommerceFinancials).where(inArray(orderCommerceFinancials.orderId, ids));
         await db.delete(orders).where(inArray(orders.id, ids));
       }
       await db.delete(products).where(eq(products.id, product.id));

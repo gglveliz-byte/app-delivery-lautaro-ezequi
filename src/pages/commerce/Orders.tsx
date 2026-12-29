@@ -8,6 +8,7 @@ import {
   useMerchantCommerceId,
   useUpdateOrderStatus,
   useMarkCommerceReady,
+  trpcMutate,
 } from "@/hooks/useDeliveryData";
 import CommerceLayout, { CommerceHeading, commercePageClass, useMerchantOrders } from "@/components/CommerceLayout";
 import { commerceOrderStatus } from "@/lib/commerceOrderStatus";
@@ -43,19 +44,25 @@ export default function CommerceOrders() {
     }
   };
 
-  const handleStatusUpdate = async (orderId: number, status: string) => {
-    if (updateOrderStatus.isPending || markCommerceReady.isPending) return;
+  const handleRespond = async (orderId: number, decision: "accept" | "reject") => {
+    if (!commerceId || markCommerceReady.isPending || updateOrderStatus.isPending) return;
+    let reason: string | undefined;
+    if (decision === "reject") {
+      const entered = window.prompt("Motivo del rechazo (se informará al cliente y al administrador):", "Sin stock");
+      if (entered === null) return;
+      reason = entered.trim() || "Sin stock";
+    }
     setActionError(null);
     try {
-      await updateOrderStatus.mutateAsync({ id: orderId, status });
-    } catch {
-      setActionError({ orderId, message: "No se pudo actualizar el pedido. Volvé a intentarlo." });
+      await trpcMutate("commerce.respondToOrder", { orderId, commerceId, decision, ...(reason ? { reason } : {}) });
+    } catch (err: any) {
+      setActionError({ orderId, message: err?.message || "No se pudo responder el pedido. Volvé a intentarlo." });
     } finally {
       void refetch();
     }
   };
 
-  const isHistory = (status: string) => ["delivered", "cancelled", "payment_rejected"].includes(status);
+  const isHistory = (status: string) => ["delivered", "cancelled", "payment_rejected", "rejected"].includes(status);
 
   // Filter & Search logic
   const filteredOrders = useMemo(() => {
@@ -78,6 +85,9 @@ export default function CommerceOrders() {
       pending_payment: { label: "Pago pendiente", color: "bg-amber-50 text-amber-900" },
       payment_rejected: { label: "Pago rechazado", color: "bg-red-50 text-red-800" },
       received: { label: "Nuevo", color: "bg-amber-50 text-amber-900" },
+      pending: { label: "Por confirmar", color: "bg-amber-50 text-amber-900" },
+      accepted: { label: "Aceptado", color: "bg-blue-50 text-blue-900" },
+      rejected: { label: "Rechazado", color: "bg-red-50 text-red-800" },
       preparing: { label: "Preparando", color: "bg-blue-50 text-blue-900" },
       ready_for_pickup: { label: "Listo para retirar", color: "bg-emerald-50 text-emerald-800" },
       picked_up: { label: "En reparto", color: "bg-blue-50 text-blue-900" },
@@ -165,7 +175,9 @@ export default function CommerceOrders() {
               const cleanPhone = (order.customerPhone || "").replace(/\D/g, "");
               const detailId = `commerce-order-detail-${order.id}`;
               const itemCount = order.items?.length || 0;
-              const hasAction = currentStatus === "received" || currentStatus === "preparing";
+              const canRespond = currentStatus === "received" || currentStatus === "pending";
+              const canReady = currentStatus === "accepted" || currentStatus === "preparing";
+              const hasAction = canRespond || canReady;
               const currentError = actionError?.orderId === order.id ? actionError.message : null;
 
               return (
@@ -233,18 +245,18 @@ export default function CommerceOrders() {
                       {currentError && <p role="alert" className="flex items-center gap-1.5 rounded-md bg-red-50 px-2 py-1.5 text-xs text-red-800">
                         <AlertCircle aria-hidden="true" className="size-4 shrink-0" />{currentError}
                       </p>}
-                      {currentStatus === "received" && (
+                      {canRespond && (
                         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                          <button type="button" onClick={() => handleStatusUpdate(order.id, "preparing")} disabled={actionPending} className={primaryAction}>
-                            <CheckCircle className="size-4 shrink-0" aria-hidden="true" /> Aceptar y Preparar
+                          <button type="button" onClick={() => handleRespond(order.id, "accept")} disabled={actionPending} className={primaryAction}>
+                            <CheckCircle className="size-4 shrink-0" aria-hidden="true" /> Aceptar pedido
                           </button>
-                          <button type="button" onClick={() => handleStatusUpdate(order.id, "cancelled")} disabled={actionPending}
+                          <button type="button" onClick={() => handleRespond(order.id, "reject")} disabled={actionPending}
                             className={buttonClass + " border border-red-200 px-3 text-red-800 hover:bg-red-50"}>
                             Rechazar
                           </button>
                         </div>
                       )}
-                      {currentStatus === "preparing" && (
+                      {canReady && (
                         <button type="button" onClick={() => handleMarkReady(order.id)} disabled={actionPending} className={primaryAction + " w-full"}>
                           {markCommerceReady.isPending ? (
                             <><LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" /> Marcando listo...</>

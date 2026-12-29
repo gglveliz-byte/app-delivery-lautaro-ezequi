@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @archivo app/server/admin/drivers-router.ts
  * @modulo 03-admin-drivers (Gestión de repartidores, balances y liquidaciones)
  * @proposito
@@ -17,10 +17,20 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { adminQuery } from "../middleware";
 import { getDb } from "../queries/connection";
-import { drivers, driverEarnings, orders } from "@db/schema";
-import { eq, sql, inArray, and } from "drizzle-orm";
+import { drivers, driverEarnings, orders, deviceTokens } from "@db/schema";
+import { eq, sql, and } from "drizzle-orm";
 import bcrypt from "bcryptjs";
-import { emit } from "../events";
+import { emit } from "../outbox";
+import { bumpSessionVersion } from "../session-store";
+
+function normalizeCommissionRate(value: string | undefined): string | undefined {
+  if (value === undefined || value.trim() === "") return undefined;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0 || num > 100) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "La comisión del repartidor debe estar entre 0 y 100." });
+  }
+  return num.toFixed(2);
+}
 
 export const adminDriversProcedures = {
   createDriver: adminQuery
@@ -51,7 +61,7 @@ export const adminDriversProcedures = {
         passwordHash: hash,
         vehicle: input.vehicle || null,
         licensePlate: input.licensePlate || null,
-        commissionRate: input.commissionRate || "75.00",
+        commissionRate: normalizeCommissionRate(input.commissionRate) ?? "75.00",
       }).returning({
         id: drivers.id,
         name: drivers.name,
@@ -77,11 +87,23 @@ export const adminDriversProcedures = {
       vehicle: z.string().optional(),
       licensePlate: z.string().optional(),
       commissionRate: z.string().optional(),
+      active: z.boolean().optional(),
     }))
     .mutation(async ({ input }) => {
       const db = getDb();
-      const { id, password, phone, ...data } = input;
+      const { id, password, phone, commissionRate, active, ...data } = input;
       const updateData: Record<string, any> = { ...data };
+      if (commissionRate !== undefined) {
+        const rate = normalizeCommissionRate(commissionRate);
+        if (rate !== undefined) updateData.commissionRate = rate;
+      }
+      if (active !== undefined) {
+        updateData.active = active;
+        if (!active) {
+          updateData.status = "offline";
+          updateData.fcmToken = null;
+        }
+      }
 
       if (phone !== undefined) {
         const normalizedPhone = phone.replace(/\D/g, "");
@@ -95,12 +117,17 @@ export const adminDriversProcedures = {
         updateData.phone = normalizedPhone;
       }
 
-      if (password && password.trim().length >= 4) {
-        updateData.passwordHash = await bcrypt.hash(password, 10);
+      const passwordChanged = Boolean(password && password.trim().length >= 4);
+      if (passwordChanged) {
+        updateData.passwordHash = await bcrypt.hash(password!, 10);
       }
 
       if (Object.keys(updateData).length > 0) {
         await db.update(drivers).set(updateData).where(eq(drivers.id, id));
+      }
+      // Rotar credenciales o desactivar la cuenta cierra todas las sesiones vigentes del repartidor.
+      if (passwordChanged || active === false) {
+        await bumpSessionVersion("driver", id);
       }
 
       const result = await db.select({
@@ -125,14 +152,18 @@ export const adminDriversProcedures = {
       const db = getDb();
       
       await db.transaction(async (tx) => {
-        // Bloqueo preventivo si el chofer tiene pedidos activos en tránsito
+        const [driver] = await tx.select({ id: drivers.id }).from(drivers)
+          .where(eq(drivers.id, input.id)).for("update");
+        if (!driver) throw new TRPCError({ code: "NOT_FOUND", message: "Repartidor no encontrado." });
+
+        // Bloqueo ante CUALQUIER pedido activo (todo lo que no esté entregado o cancelado).
         const activeOrders = await tx
           .select({ id: orders.id })
           .from(orders)
           .where(
             and(
               eq(orders.driverId, input.id),
-              inArray(orders.status, ["driver_assigned", "picked_up", "on_the_way"])
+              sql`${orders.status} NOT IN ('delivered', 'cancelled')`,
             )
           )
           .limit(1);
@@ -140,19 +171,26 @@ export const adminDriversProcedures = {
         if (activeOrders.length > 0) {
           throw new TRPCError({
             code: "PRECONDITION_FAILED",
-            message: "No se puede eliminar el repartidor: tiene pedidos en curso asignados. Reasigna o finaliza sus pedidos primero.",
+            message: "No se puede desactivar el repartidor: tiene pedidos activos asignados. Reasígnalos o finalízalos primero.",
           });
         }
 
-        // Desvincula pedidos ya completados o cancelados para integridad referencial
-        await tx.update(orders).set({ driverId: null }).where(eq(orders.driverId, input.id));
-
-        // Borrado del conductor (sus ganancias históricas en driverEarnings se conservan para auditoría si no hay cascada forzada)
-        await tx.delete(drivers).where(eq(drivers.id, input.id));
+        // Baja lógica: nunca se borra la fila ni sus ganancias históricas (driver_earnings es RESTRICT).
+        await tx.update(drivers).set({
+          active: false,
+          status: "offline",
+          fcmToken: null,
+        }).where(eq(drivers.id, input.id));
+        await tx.delete(deviceTokens).where(and(
+          eq(deviceTokens.role, "driver"),
+          eq(deviceTokens.ownerId, input.id),
+        ));
+        // Cualquier token emitido antes de la baja lógica deja de ser válido.
+        await bumpSessionVersion("driver", input.id, tx);
       });
 
       emit("admin:dashboard", { type: "dashboard_update" });
-      return { success: true, message: "Repartidor eliminado correctamente." };
+      return { success: true, message: "Repartidor desactivado correctamente. Su historial y ganancias se conservan." };
     }),
 
   driverPerformance: adminQuery.query(async () => {
@@ -168,6 +206,7 @@ export const adminDriversProcedures = {
       status: drivers.status,
       rating: drivers.rating,
       commissionRate: drivers.commissionRate,
+      active: drivers.active,
       createdAt: drivers.createdAt,
     }).from(drivers);
 

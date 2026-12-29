@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ==============================================================================
  * ENRUTADOR DE CONFIGURACIÓN Y REPORTES - PANEL ADMIN (ADMIN SETTINGS ROUTER)
  * ==============================================================================
@@ -11,8 +11,10 @@
  */
 
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { eq, desc, and, gte, lte, sql, notLike } from "drizzle-orm";
 import { getDb } from "../queries/connection";
+import { isValidPeriodicity, isValidTimeZone } from "../settlements";
 import {
   appSettings,
   orders,
@@ -22,9 +24,27 @@ import {
   driverEarnings,
 } from "@db/schema";
 import { adminQuery } from "../middleware";
-import { emit } from "../events";
+import { emit } from "../outbox";
 
 const editableSettingKey = z.string().refine(key => !key.startsWith("neuro_otp_"), "Usa la configuración de WhatsApp para códigos.");
+
+// Validación de configuraciones con efecto operativo real (liquidaciones y zona horaria).
+function normalizeSettingValue(key: string, value: string): string {
+  if (key === "settlement_periodicity") {
+    if (!isValidPeriodicity(value)) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Periodicidad inválida: usa manual, daily, weekly, biweekly o monthly." });
+    }
+    return value;
+  }
+  if (key === "platform_timezone") {
+    const trimmed = value.trim();
+    if (!isValidTimeZone(trimmed)) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Zona horaria IANA inválida (ejemplo: America/Guayaquil)." });
+    }
+    return trimmed;
+  }
+  return value;
+}
 export const adminSettingsProcedures = {
   // Lectura de todas las configuraciones del sistema
   settings: adminQuery.query(async () => {
@@ -37,16 +57,17 @@ export const adminSettingsProcedures = {
     .input(z.object({ key: editableSettingKey, value: z.string() }))
     .mutation(async ({ input }) => {
       const db = getDb();
+      const value = normalizeSettingValue(input.key, input.value);
       const existing = await db.select().from(appSettings).where(eq(appSettings.key, input.key));
       if (existing.length > 0) {
         await db
           .update(appSettings)
-          .set({ value: input.value, updatedAt: new Date() })
+          .set({ value, updatedAt: new Date() })
           .where(eq(appSettings.key, input.key));
       } else {
         await db
           .insert(appSettings)
-          .values({ key: input.key, value: input.value, updatedAt: new Date() });
+          .values({ key: input.key, value, updatedAt: new Date() });
       }
       emit("admin:dashboard", { type: "settings_update" });
       return { success: true };
@@ -63,16 +84,18 @@ export const adminSettingsProcedures = {
       const db = getDb();
       await db.transaction(async (tx) => {
         for (const item of input.settings) {
+          // Si una clave es inválida se lanza dentro de la transacción y no se guarda ningún cambio parcial.
+          const value = normalizeSettingValue(item.key, item.value);
           const existing = await tx.select().from(appSettings).where(eq(appSettings.key, item.key));
           if (existing.length > 0) {
             await tx
               .update(appSettings)
-              .set({ value: item.value, updatedAt: new Date() })
+              .set({ value, updatedAt: new Date() })
               .where(eq(appSettings.key, item.key));
           } else {
             await tx
               .insert(appSettings)
-              .values({ key: item.key, value: item.value, updatedAt: new Date() });
+              .values({ key: item.key, value, updatedAt: new Date() });
           }
         }
       });

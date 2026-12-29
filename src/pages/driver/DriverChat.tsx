@@ -36,6 +36,7 @@ export default function DriverChat() {
   const { data: messages, refresh } = useChatMessages(Number(orderId));
   const sendChat = useSendChatMessage(Number(orderId));
   const [text, setText] = useState("");
+  const [sendError, setSendError] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -51,16 +52,18 @@ export default function DriverChat() {
   }, [orderId]);
 
   const handleSend = async (msg: string) => {
-    if (!msg.trim() || !driverSession) return;
+    const clean = msg.trim();
+    if (!clean || !driverSession || sendChat.isPending) return;
+    setSendError("");
     try {
       await sendChat.mutateAsync({
         orderId: Number(orderId),
-        message: msg.trim(),
+        message: clean,
       });
       setText("");
       refresh();
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setSendError("No se pudo enviar el mensaje. Revisá tu conexión e intentá de nuevo.");
     }
   };
 
@@ -156,13 +159,19 @@ export default function DriverChat() {
       </div>
 
       {/* Input */}
+      {sendError && (
+        <p role="alert" className="bg-red-50 px-4 py-2 text-center text-xs text-red-700 border-t border-red-100">
+          {sendError}
+        </p>
+      )}
       <div className="bg-[#F0F0F0] px-3 py-2 flex items-center gap-2">
         <input
           type="text"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => { setText(e.target.value); if (sendError) setSendError(""); }}
           onKeyDown={(e) => e.key === "Enter" && handleSend(text)}
           placeholder="Escribe un mensaje..."
+          maxLength={2000}
           className="flex-1 h-11 px-4 bg-white rounded-full text-sm focus:outline-none shadow-sm"
         />
         <button

@@ -1,6 +1,12 @@
 import type { Order } from "@db/schema";
 
-export function newOrderPayment(paymentMethod: Order["paymentMethod"]) {
+export type PaymentChoice = Order["paymentMethod"] | "transfer_advance";
+
+export function newOrderPayment(paymentMethod: PaymentChoice) {
+  if (paymentMethod === "transfer_advance") {
+    // Transferencia anticipada: la plataforma cobra primero y el pedido espera aprobación.
+    return { status: "pending_payment" as const, paymentMethod: "transfer" as const, transferRecipient: null };
+  }
   return {
     status: "received" as const,
     paymentMethod,

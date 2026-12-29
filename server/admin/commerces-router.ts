@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @archivo app/server/admin/commerces-router.ts
  * @modulo 02-admin-commerces (Gestión de comercios, comerciantes y categorías)
  * @proposito
@@ -19,10 +19,10 @@ import { TRPCError } from "@trpc/server";
 import { adminQuery } from "../middleware";
 import { getDb } from "../queries/connection";
 import { commerces, products, orderItems, orders, users, categories } from "@db/schema";
-import { eq, inArray, and, sql } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
-import { emit } from "../events";
+import { emit } from "../outbox";
 
 export const adminCommercesProcedures = {
   listCommerces: adminQuery.query(async () => {
@@ -185,7 +185,12 @@ export const adminCommercesProcedures = {
       const db = getDb();
       
       await db.transaction(async (tx) => {
-        // Chequeo de pedidos activos en curso
+        const [shop] = await tx.select({ id: commerces.id }).from(commerces)
+          .where(eq(commerces.id, input.id)).for("update");
+        if (!shop) throw new TRPCError({ code: "NOT_FOUND", message: "Comercio no encontrado." });
+
+        // Bloqueo ante CUALQUIER pedido no terminal (incluye pending_payment,
+        // payment_rejected, picked_up y cualquier estado futuro).
         const activeOrders = await tx
           .select({ id: orders.id })
           .from(orders)
@@ -193,7 +198,7 @@ export const adminCommercesProcedures = {
           .where(
             and(
               eq(orderItems.commerceId, input.id),
-              inArray(orders.status, ["received", "accepted", "preparing", "ready_for_pickup", "driver_assigned", "on_the_way"])
+              sql`${orders.status} NOT IN ('delivered', 'cancelled')`
             )
           )
           .limit(1);
@@ -201,7 +206,7 @@ export const adminCommercesProcedures = {
         if (activeOrders.length > 0) {
           throw new TRPCError({
             code: "PRECONDITION_FAILED",
-            message: "No se puede eliminar: el comercio tiene pedidos en curso activos. Finalízalos o cancélalos primero.",
+            message: "No se puede desactivar: el comercio tiene pedidos activos en curso. Finalízalos o cancélalos primero.",
           });
         }
 

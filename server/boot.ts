@@ -213,10 +213,39 @@ app.get("/api/health", async (c) => {
       SELECT to_regclass('public.commercial_team') IS NOT NULL
         AND to_regclass('public.commission_entries') IS NOT NULL
         AND to_regclass('public.account_deletion_requests') IS NOT NULL
+        AND to_regclass('public.claims') IS NOT NULL
+        AND to_regclass('public.device_tokens') IS NOT NULL
+        AND to_regclass('public.financial_movements') IS NOT NULL
+        AND to_regclass('public.order_commerce_financials') IS NOT NULL
+        AND to_regclass('public.payment_receipts') IS NOT NULL
+        AND to_regclass('public.order_collections') IS NOT NULL
+        AND to_regclass('public.incidents') IS NOT NULL
+        AND to_regclass('public.settlements') IS NOT NULL
+        AND to_regclass('public.settlement_items') IS NOT NULL
+        AND to_regclass('public.reconciliation_runs') IS NOT NULL
+        AND to_regclass('public.system_alerts') IS NOT NULL
+        AND to_regclass('public.outbox_events') IS NOT NULL
+        AND to_regclass('public.auth_session_versions') IS NOT NULL
+        AND to_regclass('public.order_confirmations') IS NOT NULL
+        AND EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='orders' AND column_name='client_reference')
+        AND EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='orders_client_reference_unique')
+        AND EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='orders_one_active_per_driver')
+        AND (SELECT count(*) FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='orders'
+            AND column_name IN ('original_total','definitive_total','driver_rate_snapshot')) = 3
+        AND EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='order_items' AND column_name='rejected_at')
         AND EXISTS (SELECT 1 FROM information_schema.columns
           WHERE table_schema='public' AND table_name='customer_otp_challenges' AND column_name='provider_otp_id')
         AND EXISTS (SELECT 1 FROM information_schema.columns
           WHERE table_schema='public' AND table_name='commerces' AND column_name='whatsapp')
+        AND EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='drivers' AND column_name='active')
+        AND EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='products' AND column_name='archived_at')
+        AND EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema='public' AND table_name='account_deletion_requests' AND column_name='executed_at')
         AND (SELECT count(*) FROM information_schema.columns
           WHERE table_schema='public' AND table_name='orders'
             AND column_name IN ('transfer_recipient','delivery_lat','delivery_lng')) = 3
@@ -258,6 +287,12 @@ if (env.isProduction && !process.env.VERCEL) {
   const { serve } = await import("@hono/node-server");
   const { serveStaticFiles } = await import("./lib/vite");
   serveStaticFiles(app);
+  const { startScheduler } = await import("./scheduler");
+  startScheduler();
+  const { startRealtimeCluster } = await import("./realtime");
+  void startRealtimeCluster().catch((error: unknown) =>
+    console.warn("[realtime] No se pudo iniciar LISTEN/NOTIFY:", (error as Error)?.message),
+  );
 
   const port = parseInt(process.env.PORT || "3000");
   serve({ fetch: app.fetch, port, hostname: process.env.HOST || undefined }, () => {

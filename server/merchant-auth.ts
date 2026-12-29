@@ -2,51 +2,46 @@ import * as jose from "jose";
 import { getDb } from "./queries/connection";
 import { users } from "@db/schema";
 import { eq, and } from "drizzle-orm";
-import { env } from "./lib/env";
 import { getSessionCookieOptions } from "./lib/cookies";
+import { getSigningKey, verifyJwtWithRotation } from "./lib/jwt-secrets";
+import { issueSessionClaims, sessionClaimsValid } from "./session-store";
 
 const JWT_ALG = "HS256";
 const ACCESS_EXPIRY = "24 hours";
 const REFRESH_EXPIRY = "7 days";
 
 export async function signMerchantToken(userId: number) {
-  const secret = new TextEncoder().encode(env.appSecret);
-  return new jose.SignJWT({ userId, role: "merchant", type: "access" })
+  const session = await issueSessionClaims("merchant", userId);
+  return new jose.SignJWT({ userId, role: "merchant", type: "access", ...session })
     .setProtectedHeader({ alg: JWT_ALG })
     .setIssuedAt()
     .setExpirationTime(ACCESS_EXPIRY)
-    .sign(secret);
+    .sign(getSigningKey());
 }
 
 export async function signMerchantRefreshToken(userId: number) {
-  const secret = new TextEncoder().encode(env.appSecret);
-  return new jose.SignJWT({ userId, role: "merchant", type: "refresh", jti: crypto.randomUUID() })
+  const session = await issueSessionClaims("merchant", userId);
+  return new jose.SignJWT({ userId, role: "merchant", type: "refresh", jti: crypto.randomUUID(), ...session })
     .setProtectedHeader({ alg: JWT_ALG })
     .setIssuedAt()
     .setExpirationTime(REFRESH_EXPIRY)
-    .sign(secret);
+    .sign(getSigningKey());
 }
 
 export async function verifyMerchantToken(token: string): Promise<number | null> {
-  const secret = new TextEncoder().encode(env.appSecret);
-  try {
-    const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "access" || payload.role !== "merchant") return null;
-    return payload.userId as number;
-  } catch {
-    return null;
-  }
+  const payload = await verifyJwtWithRotation(token);
+  if (!payload || payload.type !== "access" || payload.role !== "merchant") return null;
+  const userId = payload.userId as number;
+  if (!(await sessionClaimsValid("merchant", userId, payload))) return null;
+  return userId;
 }
 
 export async function verifyMerchantRefreshToken(token: string): Promise<number | null> {
-  const secret = new TextEncoder().encode(env.appSecret);
-  try {
-    const { payload } = await jose.jwtVerify(token, secret, { algorithms: [JWT_ALG] });
-    if (payload.type !== "refresh" || payload.role !== "merchant") return null;
-    return payload.userId as number;
-  } catch {
-    return null;
-  }
+  const payload = await verifyJwtWithRotation(token);
+  if (!payload || payload.type !== "refresh" || payload.role !== "merchant") return null;
+  const userId = payload.userId as number;
+  if (!(await sessionClaimsValid("merchant", userId, payload))) return null;
+  return userId;
 }
 
 function serializeCookie(name: string, value: string, opts: Record<string, string | number | boolean | Date>): string {

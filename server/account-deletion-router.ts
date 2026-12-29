@@ -4,6 +4,7 @@ import { z } from "zod";
 import { accountDeletionRequests as requests } from "@db/schema";
 import { adminQuery, createRouter, publicQuery } from "./middleware";
 import { getDb } from "./queries/connection";
+import { executeAccountDeletion } from "./account-deletion-exec";
 
 const roles = z.enum(["customer", "merchant", "driver", "commercial"]);
 const email = z.string().email();
@@ -64,7 +65,7 @@ export const accountDeletionRouter = createRouter({
     const matches = await getDb().select({
       id: requests.id, reference: requests.reference, accountRole: requests.accountRole,
       accountContact: requests.accountContact, createdAt: requests.createdAt, verifiedAt: requests.verifiedAt,
-      closedAt: requests.closedAt, outcome: requests.outcome,
+      closedAt: requests.closedAt, outcome: requests.outcome, executedAt: requests.executedAt,
     }).from(requests).where(and(
       input.closed ? isNotNull(requests.closedAt) : isNull(requests.closedAt),
       input.before ? lt(requests.id, input.before) : undefined,
@@ -87,12 +88,34 @@ export const accountDeletionRouter = createRouter({
     id: z.number().int().positive(), outcome: z.enum(["processed", "rejected"]), confirmed: z.literal(true),
   })).mutation(async ({ ctx, input }) => {
     rejectCrossSite(ctx.req);
-    const [row] = await getDb().update(requests)
-      .set({ closedAt: sql`now()`, closedBy: ctx.admin.id, outcome: input.outcome, accountContact: null })
-      .where(and(eq(requests.id, input.id), isNull(requests.closedAt),
-        input.outcome === "processed" ? isNotNull(requests.verifiedAt) : undefined))
-      .returning({ id: requests.id });
-    if (!row) transitionFailed();
-    return { ok: true };
+    ctx.resHeaders.set("Cache-Control", "no-store");
+    return getDb().transaction(async (tx) => {
+      const [request] = await tx.select().from(requests).where(eq(requests.id, input.id)).for("update");
+      if (!request || request.closedAt) transitionFailed();
+      if (input.outcome === "processed" && !request.verifiedAt) transitionFailed();
+      if (input.outcome === "processed") {
+        // Cerrar como "procesada" ejecuta la baja real: despersonaliza la cuenta,
+        // desactiva accesos y conserva pedidos y movimientos contables.
+        const execution = await executeAccountDeletion(tx, request.accountRole, request.accountContact, request.reference);
+        if (!execution.found) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: "No se encontró una cuenta que coincida con el contacto verificado. No se cerró la solicitud.",
+          });
+        }
+      }
+      const [row] = await tx.update(requests)
+        .set({
+          closedAt: sql`now()`,
+          closedBy: ctx.admin.id,
+          outcome: input.outcome,
+          accountContact: null,
+          executedAt: input.outcome === "processed" ? sql`now()` : null,
+        })
+        .where(and(eq(requests.id, input.id), isNull(requests.closedAt)))
+        .returning({ id: requests.id });
+      if (!row) transitionFailed();
+      return { ok: true, executed: input.outcome === "processed" };
+    });
   }),
 });

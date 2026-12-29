@@ -284,6 +284,30 @@ export default function AdminDashboard() {
                 </div>
               )}
 
+              {/* Libro financiero (financial_movements + operación) */}
+              {kpi.financial && (
+                <div className="bg-white rounded-xl card-shadow p-3 lg:p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <DollarSign className="w-4 h-4 text-[#2E7D32]" />
+                    <h2 className="text-xs lg:text-sm font-semibold text-gray-800">Libro financiero</h2>
+                  </div>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+                    <FinanceStat label="Dinero recaudado" cents={kpi.financial.collectedCents} />
+                    <FinanceStat label="Ganancia neta plataforma" cents={kpi.financial.platformNetMarginCents} />
+                    <FinanceStat label="Por pagar a comercios" cents={kpi.financial.commerceNetPayableCents} />
+                    <FinanceStat label="Deuda de repartidores" cents={kpi.financial.driverDebtCents} />
+                    <FinanceStat label="Ganancias de repartidores" cents={kpi.financial.driverEarningsCents} />
+                    <FinanceStat label="Ventas entregadas" cents={kpi.financial.deliveredSalesCents} />
+                    <FinanceStat label="Devoluciones" cents={kpi.financial.refundsCents} />
+                    <div className="rounded-lg bg-gray-50 p-2">
+                      <p className="text-[10px] text-gray-500">Comprobantes / liquidaciones pendientes</p>
+                      <p className="text-sm font-bold text-gray-900">{kpi.financial.pendingReceipts} / {kpi.financial.pendingSettlements}</p>
+                      <p className="text-[10px] text-gray-500 mt-0.5">Alertas abiertas: {kpi.financial.openAlerts} · Outbox pendiente/fallido: {kpi.financial.outboxPending}/{kpi.financial.outboxFailed}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Categories + Commerces Ranking */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5 lg:gap-3">
                 <div className="bg-white rounded-xl card-shadow p-2 lg:p-4">
@@ -473,6 +497,15 @@ export default function AdminDashboard() {
         )}
       </div>
     </AdminLayout>
+  );
+}
+
+function FinanceStat({ label, cents }: { label: string; cents: number }) {
+  return (
+    <div className="rounded-lg bg-gray-50 p-2">
+      <p className="text-[10px] text-gray-500">{label}</p>
+      <p className="text-sm font-bold text-gray-900 tabular-nums">${(Number(cents || 0) / 100).toFixed(2)}</p>
+    </div>
   );
 }
 

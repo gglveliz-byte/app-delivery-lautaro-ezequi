@@ -1,12 +1,12 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import { createRouter, publicQuery, merchantQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { products, commerces } from "@db/schema";
-import { eq, like, and, or, getTableColumns } from "drizzle-orm";
+import { eq, ilike, and, or, isNull, getTableColumns } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
-import { emit } from "./events";
+import { emit } from "./outbox";
 
-const visibleInCatalog = and(eq(commerces.status, "active"), eq(products.isAvailable, "yes"));
+const visibleInCatalog = and(eq(commerces.status, "active"), eq(products.isAvailable, "yes"), isNull(products.archivedAt));
 
 export const productRouter = createRouter({
   list: publicQuery.query(async () => {
@@ -37,7 +37,7 @@ export const productRouter = createRouter({
           : visibleInCatalog;
       return db.select(getTableColumns(products)).from(products)
         .innerJoin(commerces, eq(products.commerceId, commerces.id))
-        .where(and(eq(products.commerceId, input.commerceId), visibility));
+        .where(and(eq(products.commerceId, input.commerceId), isNull(products.archivedAt), visibility));
     }),
 
   getFeatured: publicQuery.query(async () => {
@@ -56,6 +56,7 @@ export const productRouter = createRouter({
         preparationTime: products.preparationTime,
         unitType: products.unitType,
         commerceName: commerces.name,
+        commerceCategoryId: commerces.categoryId,
       })
       .from(products)
       .innerJoin(commerces, eq(products.commerceId, commerces.id))
@@ -64,12 +65,20 @@ export const productRouter = createRouter({
   }),
 
   search: publicQuery
-    .input(z.object({ query: z.string() }))
+    .input(z.object({ query: z.string().trim().min(1).max(100) }))
     .query(async ({ input }) => {
       const db = getDb();
-      return db.select(getTableColumns(products)).from(products)
+      const pattern = `%${input.query.replace(/[\\%_]/g, "\\$&")}%`;
+      return db.select({
+        ...getTableColumns(products),
+        commerceName: commerces.name,
+        commerceLogo: commerces.logo,
+        commerceCategoryId: commerces.categoryId,
+        commerceIsOpen: commerces.isOpen,
+      }).from(products)
         .innerJoin(commerces, eq(products.commerceId, commerces.id))
-        .where(and(like(products.name, `%${input.query}%`), visibleInCatalog));
+        .where(and(ilike(products.name, pattern), visibleInCatalog))
+        .limit(60);
     }),
 
   create: merchantQuery
@@ -78,7 +87,7 @@ export const productRouter = createRouter({
         commerceId: z.number(),
         name: z.string().min(1),
         description: z.string().optional(),
-        price: z.string(),
+        price: z.string().refine((value) => Number.isFinite(Number(value)) && Number(value) > 0, "El precio debe ser mayor que cero"),
         image: z.string().optional(),
         category: z.string().optional(),
         isFeatured: z.enum(["yes", "no"]).default("no"),
@@ -117,7 +126,7 @@ export const productRouter = createRouter({
         id: z.number(),
         name: z.string().optional(),
         description: z.string().optional(),
-        price: z.string().optional(),
+        price: z.string().refine((value) => Number.isFinite(Number(value)) && Number(value) > 0, "El precio debe ser mayor que cero").optional(),
         image: z.string().optional(),
         category: z.string().optional(),
         isFeatured: z.enum(["yes", "no"]).optional(),
@@ -132,7 +141,7 @@ export const productRouter = createRouter({
       try {
         const existing = await db.select({ id: products.id, commerceId: products.commerceId })
           .from(products).innerJoin(commerces, eq(commerces.id, products.commerceId))
-          .where(and(eq(products.id, id), eq(commerces.merchantUserId, ctx.merchant.id)));
+          .where(and(eq(products.id, id), eq(commerces.merchantUserId, ctx.merchant.id), isNull(products.archivedAt)));
         if (!existing.length) throw new TRPCError({ code: "NOT_FOUND", message: "Producto no encontrado" });
         const commerceId = existing[0].commerceId;
 
@@ -172,12 +181,15 @@ export const productRouter = createRouter({
         if (!existing.length) throw new TRPCError({ code: "NOT_FOUND", message: "Producto no encontrado" });
         const commerceId = existing[0].commerceId;
 
-        await db.delete(products).where(eq(products.id, input.id));
+        // Archivado lógico: los pedidos históricos referencian el producto y deben seguir siendo auditables.
+        await db.update(products)
+          .set({ archivedAt: new Date(), isAvailable: "no" })
+          .where(and(eq(products.id, input.id), isNull(products.archivedAt)));
 
         emit(`commerce:${commerceId}`, { type: "products_update", action: "delete", productId: input.id });
         emit("products:global", { type: "products_update", action: "delete", productId: input.id });
 
-        return { success: true };
+        return { success: true, archived: true };
       } catch (err: any) {
         if (err instanceof TRPCError) throw err;
         console.error("[product.delete] DB error:", err);

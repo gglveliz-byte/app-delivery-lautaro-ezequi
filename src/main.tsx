@@ -16,11 +16,11 @@ createRoot(document.getElementById('root')!).render(
       <BrowserRouter>
         <AndroidBack />
         <TRPCProvider>
-          <CartProvider>
-            <CustomerSessionProvider>
+          <CustomerSessionProvider>
+            <CartProvider>
               <App />
-            </CustomerSessionProvider>
-          </CartProvider>
+            </CartProvider>
+          </CustomerSessionProvider>
         </TRPCProvider>
       </BrowserRouter>
     </AppErrorBoundary>

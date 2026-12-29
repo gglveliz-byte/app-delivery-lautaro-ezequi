@@ -47,6 +47,20 @@ export default function CommerceStats() {
               ))}
             </dl>
 
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                { title: "Comisión histórica", value: formatMoney(stats.totalCommission) },
+                { title: "Neto a recibir", value: formatMoney(stats.netSales) },
+                { title: "Pendiente de liquidar", value: formatMoney(stats.pendingSettlement) },
+                { title: "Ya liquidado", value: formatMoney(stats.settledSettlement) },
+              ].map((item) => (
+                <div key={item.title} className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                  <dt className="text-[11px] font-medium text-slate-600">{item.title}</dt>
+                  <dd className="mt-1 break-words text-base font-extrabold tabular-nums text-slate-900">{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+
             <div className="grid min-w-0 items-start gap-3 lg:grid-cols-2">
               <section aria-labelledby="merchant-sales-days" className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
                 <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-slate-100 px-3 py-2.5">

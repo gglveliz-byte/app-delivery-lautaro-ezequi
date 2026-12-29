@@ -16,4 +16,12 @@ describe("merchant order status", () => {
   it("allows prep to continue when an accepted order lacks older per-store state", () => {
     expect(commerceOrderStatus("accepted", null)).toBe("preparing");
   });
+
+  it("shows each store's own answer while the order is still waiting for other stores", () => {
+    expect(commerceOrderStatus("received", "pending")).toBe("received");
+    expect(commerceOrderStatus("received", "accepted")).toBe("accepted");
+    expect(commerceOrderStatus("received", "rejected")).toBe("rejected");
+    expect(commerceOrderStatus("accepted", "accepted")).toBe("accepted");
+    expect(commerceOrderStatus("accepted", "rejected")).toBe("rejected");
+  });
 });

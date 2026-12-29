@@ -7,16 +7,29 @@ import { useDriverNotification } from "@/hooks/useDriverNotification";
 import { useState } from "react";
 import { useDriverLocation } from "@/hooks/useDriverLocation";
 
+interface OfferCommerce {
+  commerceId: number;
+  name: string;
+  status: string;
+  ready: boolean;
+}
+
 interface DriverOffer {
   id: number;
   commerceName: string | null;
+  commerceCount: number;
+  commerces: OfferCommerce[];
   lat: string | null;
   lng: string | null;
   deliveryFee: string | null;
-  deliveryAddress: string;
+  destinationZone: string;
   total: string;
   paymentMethod: "cash" | "transfer";
   transferRecipient: "driver" | null;
+  estimatedEarnings: string;
+  amountToCollect: string;
+  isPrepaid: boolean;
+  mustNotAdvance: boolean;
 }
 
 function getDistance(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -223,38 +236,58 @@ export default function DriverHome() {
                     className="bg-white rounded-xl card-shadow p-4"
                   >
                     <div className="flex items-start justify-between mb-3">
-                      <div>
-                        <h3 className="font-medium text-gray-800">{order.commerceName || `Pedido #${order.id}`}</h3>
+                      <div className="min-w-0">
+                        <h3 className="font-medium text-gray-800">
+                          Pedido #{order.id} · {order.commerceCount > 1 ? `${order.commerceCount} comercios` : (order.commerceName || "1 comercio")}
+                        </h3>
                         <div className="flex items-center gap-1 mt-0.5 text-xs text-gray-500">
                           <MapPin className="w-3 h-3" />
-                          <span>{distanceKm === null ? "Distancia no disponible" : `${distanceKm.toFixed(1)} km en línea recta`}</span>
+                          <span>{distanceKm === null ? "Distancia no disponible" : `${distanceKm.toFixed(1)} km aprox. al primer comercio`}</span>
                         </div>
                       </div>
-                      <div className="text-right">
-                        <p className="text-sm font-bold text-[#2E7D32]">{Number.isFinite(deliveryFee) ? `$${deliveryFee.toFixed(2)}` : "—"}</p>
-                        <p className="text-xs text-gray-400">tarifa de envío</p>
+                      <div className="text-right shrink-0">
+                        <p className="text-sm font-bold text-[#2E7D32]">${order.estimatedEarnings}</p>
+                        <p className="text-xs text-gray-400">tu ganancia</p>
                       </div>
                     </div>
 
                     <div className="space-y-1.5 mb-3">
-                      <div className="flex items-center gap-2 text-xs text-gray-600">
-                        <div className="w-2 h-2 bg-[#2E7D32] rounded-full flex-shrink-0" />
-                        <Navigation className="w-3 h-3 text-gray-400" />
-                        <span className="truncate">Desde comercio</span>
-                      </div>
+                      {order.commerces?.map((commerce) => (
+                        <div key={commerce.commerceId} className="flex items-center justify-between gap-2 text-xs text-gray-600">
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span className="w-2 h-2 bg-[#2E7D32] rounded-full flex-shrink-0" />
+                            <Navigation className="w-3 h-3 text-gray-400 shrink-0" />
+                            <span className="truncate">{commerce.name}</span>
+                          </span>
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${commerce.ready ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+                            {commerce.ready ? "Listo" : "En preparación"}
+                          </span>
+                        </div>
+                      ))}
                       <div className="flex items-center gap-2 text-xs text-gray-600">
                         <div className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0" />
                         <MapPin className="w-3 h-3 text-gray-400" />
-                        <span className="truncate">{order.deliveryAddress}</span>
+                        <span className="truncate">Zona de destino: {order.destinationZone || "No indicada"}</span>
                       </div>
                     </div>
 
+                    <div className="rounded-lg bg-gray-50 p-2 text-xs text-gray-700 mb-3 space-y-0.5">
+                      <p>
+                        Envío: ${Number.isFinite(deliveryFee) ? deliveryFee.toFixed(2) : "—"} ·{" "}
+                        {order.paymentMethod === "cash" ? "Efectivo"
+                          : order.transferRecipient === "driver" ? "Transferencia al recibir"
+                            : "Transferencia anticipada (ya pagado)"}
+                      </p>
+                      {order.isPrepaid ? (
+                        <p className="font-semibold text-emerald-800">Pedido pagado: no cobres al cliente.</p>
+                      ) : (
+                        <p className="font-semibold text-gray-900">Cobrar al entregar: ${order.amountToCollect}</p>
+                      )}
+                      {order.mustNotAdvance && <p className="text-amber-800">No adelantes dinero: cobra al entregar.</p>}
+                    </div>
+
                     <div className="flex items-center justify-between pt-2 border-t border-gray-100">
-                      <span className="text-xs text-gray-500">
-                        Total: ${order.total} | {order.paymentMethod === "cash" ? "Efectivo"
-                          : order.transferRecipient === "driver" ? "Transferencia al repartidor"
-                            : "Transferencia a la administración"}
-                      </span>
+                      <span className="text-xs text-gray-500">Total del pedido: ${order.total}</span>
                       <button
                         onClick={() => handleAcceptOrder(order.id)}
                         disabled={acceptOrderMutation.isPending}

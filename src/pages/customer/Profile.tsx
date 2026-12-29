@@ -33,6 +33,7 @@ export default function CustomerProfile() {
   const updateCustomerProfile = useUpdateCustomerProfile();
   const [closingSession, setClosingSession] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+  const [addressError, setAddressError] = useState("");
 
   if (!isAuthenticated || !customer) {
     return (
@@ -70,22 +71,30 @@ export default function CustomerProfile() {
 
   const startEditing = () => {
     setEditAddress(customer.address);
+    setAddressError("");
     setEditingAddress(true);
   };
 
   const cancelEditing = () => {
     setEditingAddress(false);
     setEditAddress("");
+    setAddressError("");
   };
 
   const saveAddress = async () => {
-    if (!editAddress.trim()) return;
+    if (!editAddress.trim()) {
+      setAddressError("Ingresá una dirección válida.");
+      return;
+    }
+    setAddressError("");
     setSaving(true);
     try {
       await updateCustomerProfile.mutateAsync({ address: editAddress.trim() });
       login({ ...customer, address: editAddress.trim() });
       setEditingAddress(false);
-    } catch {} finally {
+    } catch {
+      setAddressError("No se pudo guardar la dirección. Intentá de nuevo.");
+    } finally {
       setSaving(false);
     }
   };
@@ -159,11 +168,15 @@ export default function CustomerProfile() {
               </div>
               <button
                 onClick={startEditing}
+                aria-label="Editar dirección"
                 className="flex-shrink-0 w-7 h-7 border border-gray-200 rounded-lg flex items-center justify-center hover:bg-gray-50"
               >
                 <Pencil className="w-3.5 h-3.5 text-gray-400" />
               </button>
             </div>
+          )}
+          {addressError && (
+            <p role="alert" className="mt-2 text-xs text-red-700">{addressError}</p>
           )}
         </div>
       </div>

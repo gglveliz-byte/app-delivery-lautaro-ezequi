@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ==============================================================================
  * ENRUTADOR DE PEDIDOS - PANEL ADMINISTRATIVO (ADMIN ORDERS ROUTER)
  * ==============================================================================
@@ -12,8 +12,9 @@
  */
 
 import { z } from "zod";
+import { TRPCError } from "@trpc/server";
 import { moneyToCents, percentOfCents } from "@contracts/money";
-import { and, eq, desc, inArray } from "drizzle-orm";
+import { and, eq, desc, inArray, sql } from "drizzle-orm";
 import { getDb } from "../queries/connection";
 import {
   orders,
@@ -26,7 +27,7 @@ import {
   driverEarnings,
 } from "@db/schema";
 import { adminQuery } from "../middleware";
-import { emit } from "../events";
+import { emit } from "../outbox";
 
 export const adminOrdersProcedures = {
   // Listado enriquecido de pedidos (las liquidaciones se gestionan en Comisiones)
@@ -145,7 +146,13 @@ export const adminOrdersProcedures = {
           status: input.status,
           updatedAt: new Date(),
         };
-        if (input.driverId !== undefined) updateData.driverId = input.driverId;
+        if (input.driverId !== undefined) {
+          updateData.driverId = input.driverId;
+          if (!existingOrder[0].driverRateSnapshot) {
+            const [assignedDriver] = await tx.select({ rate: drivers.commissionRate }).from(drivers).where(eq(drivers.id, input.driverId));
+            updateData.driverRateSnapshot = assignedDriver?.rate ?? "75.00";
+          }
+        }
 
         // Sincronizar estados de comercio
         if (["preparing", "ready_for_pickup", "picked_up"].includes(input.status)) {
@@ -180,9 +187,11 @@ export const adminOrdersProcedures = {
 
           if (existingEarnings.length === 0) {
             const drv = await tx.select().from(drivers).where(eq(drivers.id, targetDriverId));
+            const frozenRate = existingOrder[0].driverRateSnapshot ?? drv[0]?.commissionRate ?? "75.00";
+            if (!updateData.driverRateSnapshot) updateData.driverRateSnapshot = frozenRate;
             const driverShareCents = percentOfCents(
               moneyToCents(existingOrder[0].deliveryFee || "0"),
-              drv[0]?.commissionRate || "75.00",
+              frozenRate,
             );
             const earnedAmount = (driverShareCents / 100).toFixed(2);
 
@@ -216,7 +225,22 @@ export const adminOrdersProcedures = {
       }
 
       emit(`order:${input.id}`, { type: "status_update", status: input.status, driverId: input.driverId });
-      if (result.driverId) {
+      const statusShops = await db.selectDistinct({ commerceId: orderItems.commerceId }).from(orderItems)
+        .where(eq(orderItems.orderId, input.id));
+      if (input.status === "cancelled") {
+        emit("admin:alerts", { type: "order_cancelled", orderId: input.id, message: `Pedido #${input.id} cancelado por administración.` });
+        for (const shop of statusShops) {
+          emit(`commerce:${shop.commerceId}`, { type: "order_cancelled", orderId: input.id });
+        }
+        if (result.driverId) {
+          emit(`driver:${result.driverId}`, { type: "order_cancelled", orderId: input.id });
+        }
+      } else if (input.status === "delivered") {
+        emit("admin:alerts", { type: "order_delivered", orderId: input.id, message: `Pedido #${input.id} entregado.` });
+        for (const shop of statusShops) {
+          emit(`commerce:${shop.commerceId}`, { type: "order_delivered", orderId: input.id });
+        }
+      } else if (result.driverId) {
         emit(`driver:${result.driverId}`, { type: "order_assigned", orderId: input.id });
       }
       emit("admin:dashboard", { type: "dashboard_update" });
@@ -244,6 +268,25 @@ export const adminOrdersProcedures = {
           .for("update");
         const order = orderResult[0];
         if (!order) throw new Error("Pedido no encontrado");
+        if (order.status === "delivered" || order.status === "cancelled") {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Un pedido entregado o cancelado no puede reasignarse." });
+        }
+
+        // Bloquea al repartidor destino y valida que esté activo y sin otro pedido activo.
+        const [targetDriver] = await tx.select({ id: drivers.id, active: drivers.active, commissionRate: drivers.commissionRate }).from(drivers)
+          .where(eq(drivers.id, input.driverId)).for("update");
+        if (!targetDriver) throw new TRPCError({ code: "NOT_FOUND", message: "Repartidor no encontrado." });
+        if (targetDriver.active === false) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "El repartidor está desactivado y no puede recibir pedidos." });
+        }
+        const otherActive = await tx.select({ id: orders.id }).from(orders).where(and(
+          eq(orders.driverId, input.driverId),
+          sql`${orders.status} NOT IN ('delivered', 'cancelled')`,
+          sql`${orders.id} <> ${order.id}`,
+        )).limit(1);
+        if (otherActive.length > 0) {
+          throw new TRPCError({ code: "CONFLICT", message: "El repartidor ya tiene un pedido activo." });
+        }
 
         if (order.driverId && order.driverId !== input.driverId) {
           if (!input.forceReassign) {
@@ -259,6 +302,8 @@ export const adminOrdersProcedures = {
           .set({
             driverId: input.driverId,
             status: "driver_assigned",
+            // La tasa del repartidor queda congelada desde la primera asignación.
+            driverRateSnapshot: order.driverRateSnapshot ?? targetDriver.commissionRate ?? "75.00",
             updatedAt: new Date(),
           })
           .where(eq(orders.id, input.orderId));
@@ -275,13 +320,24 @@ export const adminOrdersProcedures = {
 
         const updated = await tx.select().from(orders).where(eq(orders.id, input.orderId));
         return updated[0];
+      }).catch((error: unknown) => {
+        const code = (error as { code?: string; cause?: { code?: string } })?.cause?.code ?? (error as { code?: string })?.code;
+        if (code === "23505") {
+          throw new TRPCError({ code: "CONFLICT", message: "El repartidor ya tiene un pedido activo." });
+        }
+        throw error;
       });
 
       if (previousDriverId) {
         emit(`driver:${previousDriverId}`, { type: "order_unassigned", orderId: input.orderId });
       }
       emit(`driver:${input.driverId}`, { type: "order_assigned", orderId: input.orderId });
-      emit(`order:${input.orderId}`, { type: "driver_assigned", driverId: input.driverId });
+      emit(`order:${input.orderId}`, { type: "status_update", status: "driver_assigned", driverId: input.driverId });
+      const orderShops = await getDb().selectDistinct({ commerceId: orderItems.commerceId }).from(orderItems)
+        .where(eq(orderItems.orderId, input.orderId));
+      for (const shop of orderShops) {
+        emit(`commerce:${shop.commerceId}`, { type: "order_updated", orderId: input.orderId, driverAssigned: true });
+      }
       emit("admin:dashboard", { type: "dashboard_update" });
       return result;
     }),

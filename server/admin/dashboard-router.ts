@@ -18,7 +18,10 @@
 import { z } from "zod";
 import { adminQuery } from "../middleware";
 import { getDb } from "../queries/connection";
-import { orders, orderItems, commerces, drivers, driverEarnings, customers, categories } from "@db/schema";
+import {
+  orders, orderItems, commerces, drivers, driverEarnings, customers, categories,
+  financialMovements, paymentReceipts, settlements, systemAlerts, outboxEvents,
+} from "@db/schema";
 import { eq, sql, and, gte, inArray, notInArray } from "drizzle-orm";
 
 export const adminDashboardProcedures = {
@@ -62,6 +65,31 @@ export const adminDashboardProcedures = {
     const busyDrivers = Number(driversResult.find(d => d.status === "busy")?.count || 0);
     const totalDrivers = driversResult.reduce((acc, d) => acc + Number(d.count || 0), 0);
 
+    // Indicadores financieros calculados desde el libro contable (financial_movements)
+    // y el estado operativo (liquidaciones, comprobantes, alertas y outbox).
+    const [ledger] = await db.select({
+      deliveredSalesCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.category} = 'sale' THEN ${financialMovements.amountCents} ELSE 0 END), 0)`,
+      collectedCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.category} = 'collection' THEN ${financialMovements.amountCents} ELSE 0 END), 0)`,
+      collectedByDriversCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.category} = 'collection' AND ${financialMovements.partyType} = 'driver' THEN ${financialMovements.amountCents} ELSE 0 END), 0)`,
+      driverDebtCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.category} = 'remittance' AND ${financialMovements.partyType} = 'driver' THEN -${financialMovements.amountCents} ELSE 0 END), 0)`,
+      driverEarningsCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.category} = 'driver_earning' THEN ${financialMovements.amountCents} ELSE 0 END), 0)`,
+      commerceNetPayableCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.partyType} = 'commerce' AND ${financialMovements.category} IN ('sale','commission') THEN ${financialMovements.amountCents} ELSE 0 END), 0)`,
+      platformGrossMarginCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.partyType} = 'platform' AND ${financialMovements.category} IN ('commission','shipping') THEN ${financialMovements.amountCents} ELSE 0 END), 0)`,
+      refundsCents: sql<string>`COALESCE(SUM(CASE WHEN ${financialMovements.partyType} = 'customer' AND ${financialMovements.category} = 'refund' THEN ${financialMovements.amountCents} ELSE 0 END), 0)`,
+      ledgerOrders: sql<string>`COUNT(DISTINCT ${financialMovements.orderId})`,
+    }).from(financialMovements);
+
+    const [pendingReceiptsResult, pendingSettlementsResult, openAlertsResult, outboxPendingResult, outboxFailedResult] = await Promise.all([
+      db.select({ count: sql<number>`COUNT(*)` }).from(paymentReceipts).where(eq(paymentReceipts.status, "pending")),
+      db.select({ count: sql<number>`COUNT(*)` }).from(settlements).where(eq(settlements.status, "pending_review")),
+      db.select({ count: sql<number>`COUNT(*)` }).from(systemAlerts).where(eq(systemAlerts.status, "open")),
+      db.select({ count: sql<number>`COUNT(*)` }).from(outboxEvents).where(eq(outboxEvents.status, "pending")),
+      db.select({ count: sql<number>`COUNT(*)` }).from(outboxEvents).where(eq(outboxEvents.status, "failed")),
+    ]);
+
+    const platformGrossMarginCents = Number(ledger?.platformGrossMarginCents || 0);
+    const refundsCents = Number(ledger?.refundsCents || 0);
+
     return {
       totalOrders: Number(totalOrdersResult[0]?.count || 0),
       activeCommerces: Number(activeCommercesResult[0]?.count || 0),
@@ -74,6 +102,23 @@ export const adminDashboardProcedures = {
       totalCommission: Number(commissionResult[0]?.totalCommission || 0).toFixed(2),
       pendingOrders: Number(pendingOrdersResult[0]?.count || 0),
       deliveredOrders: Number(deliveredOrdersResult[0]?.count || 0),
+      financial: {
+        deliveredSalesCents: Number(ledger?.deliveredSalesCents || 0),
+        collectedCents: Number(ledger?.collectedCents || 0),
+        collectedByDriversCents: Number(ledger?.collectedByDriversCents || 0),
+        driverDebtCents: Number(ledger?.driverDebtCents || 0),
+        driverEarningsCents: Number(ledger?.driverEarningsCents || 0),
+        commerceNetPayableCents: Number(ledger?.commerceNetPayableCents || 0),
+        platformGrossMarginCents,
+        refundsCents,
+        platformNetMarginCents: platformGrossMarginCents - refundsCents,
+        ledgerOrders: Number(ledger?.ledgerOrders || 0),
+        pendingReceipts: Number(pendingReceiptsResult[0]?.count || 0),
+        pendingSettlements: Number(pendingSettlementsResult[0]?.count || 0),
+        openAlerts: Number(openAlertsResult[0]?.count || 0),
+        outboxPending: Number(outboxPendingResult[0]?.count || 0),
+        outboxFailed: Number(outboxFailedResult[0]?.count || 0),
+      },
     };
   }),
 

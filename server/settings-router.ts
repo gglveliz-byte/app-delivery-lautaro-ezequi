@@ -8,6 +8,7 @@ const PUBLIC_SETTINGS_KEYS = new Set([
   "delivery_fee",
   "min_order_amount",
   "operating_hours",
+  "bank_transfer_info",
 ]);
 
 export const settingsRouter = createRouter({

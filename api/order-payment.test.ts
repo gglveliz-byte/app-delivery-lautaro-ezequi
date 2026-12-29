@@ -42,6 +42,10 @@ describe("pago de pedidos", () => {
       deliveryLng: null,
       customerPhone: null,
       notes: null,
+      originalTotal: null,
+      definitiveTotal: null,
+      driverRateSnapshot: null,
+      clientReference: null,
       createdAt: new Date(0),
       updatedAt: new Date(0),
     };

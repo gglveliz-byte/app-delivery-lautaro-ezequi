@@ -1,11 +1,11 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { createRouter, publicQuery } from "./middleware";
 import type { TrpcContext } from "./context";
 import { getDb } from "./queries/connection";
 import { chatMessages, commerces, orderItems, orders } from "@db/schema";
 import { and, eq, ne } from "drizzle-orm";
-import { emit } from "./events";
+import { emit } from "./outbox";
 
 type ChatActor = {
   senderType: "customer" | "driver" | "commerce";
@@ -80,7 +80,10 @@ export const chatRouter = createRouter({
         senderName: actor.senderName,
         message: input.message,
       }).returning();
-      emit(`order:${input.orderId}`, { type: "chat_message", orderId: input.orderId });
+      emit(`order:${input.orderId}`, {
+        type: "chat_message", orderId: input.orderId,
+        senderType: actor.senderType, senderId: actor.senderId,
+      });
       return result[0];
     }),
 

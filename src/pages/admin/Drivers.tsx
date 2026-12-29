@@ -43,12 +43,12 @@ export default function AdminDrivers() {
   };
 
   const handleDeleteDriver = async (id: number, name: string) => {
-    if (!confirm(`Eliminar repartidor "${name}"?`)) return;
+    if (!confirm(`¿Desactivar al repartidor "${name}"? Se conservarán su historial, ganancias y pedidos.`)) return;
     try {
       await trpcMutate("admin.deleteDriver", { id });
       await utils.driver.list.invalidate();
     } catch (err: any) {
-      alert(err?.message || "Error al eliminar");
+      alert(err?.message || "Error al desactivar");
     }
   };
 
@@ -158,9 +158,13 @@ export default function AdminDrivers() {
                           <td className="px-4 py-3 text-gray-600">{d.vehicle || "-"}</td>
                           <td className="px-4 py-3 text-gray-600">{d.licensePlate || "-"}</td>
                           <td className="px-4 py-3">
-                            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${d.status === "online" ? "bg-green-100 text-green-700" : d.status === "busy" ? "bg-orange-100 text-orange-700" : "bg-gray-100 text-gray-500"}`}>
-                              {d.status === "online" ? "Online" : d.status === "busy" ? "Ocupado" : "Offline"}
-                            </span>
+                            {d.active === false ? (
+                              <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-600">Desactivado</span>
+                            ) : (
+                              <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${d.status === "online" ? "bg-green-100 text-green-700" : d.status === "busy" ? "bg-orange-100 text-orange-700" : "bg-gray-100 text-gray-500"}`}>
+                                {d.status === "online" ? "Online" : d.status === "busy" ? "Ocupado" : "Offline"}
+                              </span>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-xs text-gray-500">
                             {d.currentLat && d.currentLng ? `${parseFloat(d.currentLat).toFixed(4)}, ${parseFloat(d.currentLng).toFixed(4)}` : "-"}
