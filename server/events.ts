@@ -1,5 +1,5 @@
 import { getDb } from "./queries/connection";
-import { users, drivers, customers, commerces, orders, orderItems, deviceTokens } from "@db/schema";
+import { users, drivers, commerces, orders, orderItems, deviceTokens } from "@db/schema";
 import { and, eq } from "drizzle-orm";
 import { sendPushNotification } from "./lib/firebase";
 import type { DeviceRole } from "./lib/device-tokens";
@@ -31,16 +31,16 @@ type Db = ReturnType<typeof getDb>;
 export type PushDeliveryResult = { sent: number; failed: number; firstError?: string };
 export type PushEventData = Record<string, unknown>;
 
-async function tokensFor(db: Db, role: DeviceRole, ownerId: number, legacyToken?: string | null): Promise<string[]> {
+// Solo se notifica a dispositivos registrados explícitamente en `device_tokens` para esa cuenta y rol.
+// Las columnas legadas `fcm_token` se ignoran: solían quedar con tokens de otras cuentas/roles en el mismo teléfono.
+async function tokensFor(db: Db, role: DeviceRole, ownerId: number): Promise<string[]> {
   const rows = await db.select({ token: deviceTokens.token }).from(deviceTokens)
     .where(and(eq(deviceTokens.role, role), eq(deviceTokens.ownerId, ownerId)));
-  const tokens = new Set(rows.map((row) => row.token).filter(Boolean));
-  if (legacyToken) tokens.add(legacyToken);
-  return [...tokens];
+  return [...new Set(rows.map((row) => row.token).filter(Boolean))];
 }
 
-async function pushTo(db: Db, role: DeviceRole, ownerId: number, legacyToken: string | null | undefined, title: string, body: string, data: PushEventData): Promise<PushDeliveryResult> {
-  const tokens = await tokensFor(db, role, ownerId, legacyToken);
+async function pushTo(db: Db, role: DeviceRole, ownerId: number, title: string, body: string, data: PushEventData): Promise<PushDeliveryResult> {
+  const tokens = await tokensFor(db, role, ownerId);
   const result: PushDeliveryResult = { sent: 0, failed: 0 };
   // El proveedor push requiere valores de datos serializables como texto.
   const pushData: Record<string, string> = {};
@@ -81,7 +81,6 @@ export async function deliverPushForEvent(channel: string, data: PushEventData):
     const commerceId = parseInt(channel.split(":")[1]);
     const [commerce] = await db.select().from(commerces).where(eq(commerces.id, commerceId));
     if (commerce?.merchantUserId) {
-      const [owner] = await db.select().from(users).where(eq(users.id, commerce.merchantUserId));
       let title = "Actualización de Comercio";
       let body = "Tienes una nueva notificación";
       if (type === "new_order") {
@@ -97,7 +96,7 @@ export async function deliverPushForEvent(channel: string, data: PushEventData):
         title = "Incidencia en un pedido";
         body = `Se reportó una incidencia en el pedido #${String(data.orderId)}.`;
       }
-      merge(totals, await pushTo(db, "merchant", commerce.merchantUserId, owner?.fcmToken, title, body, data));
+      merge(totals, await pushTo(db, "merchant", commerce.merchantUserId, title, body, data));
     }
   }
 
@@ -123,7 +122,7 @@ export async function deliverPushForEvent(channel: string, data: PushEventData):
         title = "Incidencia en un pedido";
         body = `Se reportó una incidencia en el pedido #${String(data.orderId)}.`;
       }
-      merge(totals, await pushTo(db, "driver", driverId, driver.fcmToken, title, body, data));
+      merge(totals, await pushTo(db, "driver", driverId, title, body, data));
     }
   }
 
@@ -138,13 +137,12 @@ export async function deliverPushForEvent(channel: string, data: PushEventData):
         const chatTitle = "Nuevo mensaje en tu pedido";
         const chatBody = `Tienes un mensaje nuevo en el pedido #${orderId}.`;
         if (senderType !== "customer") {
-          const [customer] = await db.select().from(customers).where(eq(customers.id, order.customerId));
-          if (customer) merge(totals, await pushTo(db, "customer", customer.id, customer.fcmToken, chatTitle, chatBody, data));
+          merge(totals, await pushTo(db, "customer", order.customerId, chatTitle, chatBody, data));
         }
         if (order.driverId && !(senderType === "driver" && senderId === order.driverId)) {
           const [driver] = await db.select().from(drivers).where(eq(drivers.id, order.driverId));
           if (driver && driver.active !== false) {
-            merge(totals, await pushTo(db, "driver", order.driverId, driver.fcmToken, chatTitle, chatBody, data));
+            merge(totals, await pushTo(db, "driver", order.driverId, chatTitle, chatBody, data));
           }
         }
         const shops = await db.select({ commerceId: commerces.id, merchantUserId: commerces.merchantUserId })
@@ -157,13 +155,11 @@ export async function deliverPushForEvent(channel: string, data: PushEventData):
           if (!merchantUserId || notified.has(merchantUserId)) continue;
           notified.add(merchantUserId);
           if (senderType === "commerce" && senderId === shop.commerceId) continue;
-          const [owner] = await db.select().from(users).where(eq(users.id, merchantUserId));
-          if (owner) merge(totals, await pushTo(db, "merchant", merchantUserId, owner.fcmToken, chatTitle, chatBody, data));
+          merge(totals, await pushTo(db, "merchant", merchantUserId, chatTitle, chatBody, data));
         }
         return totals;
       }
-      const [customer] = await db.select().from(customers).where(eq(customers.id, order.customerId));
-      if (customer) {
+      {
         let title = "Actualización de tu pedido";
         let body = "Tu pedido tiene novedades.";
         if (type === "status_update") {
@@ -193,7 +189,7 @@ export async function deliverPushForEvent(channel: string, data: PushEventData):
           title = "Pedido cancelado";
           body = `El pedido #${String(data.orderId)} fue cancelado.`;
         }
-        merge(totals, await pushTo(db, "customer", customer.id, customer.fcmToken, title, body, data));
+        merge(totals, await pushTo(db, "customer", order.customerId, title, body, data));
       }
     }
   }
@@ -205,7 +201,7 @@ export async function deliverPushForEvent(channel: string, data: PushEventData):
       ? `Se creó el pedido #${String(data.orderId)}.`
       : (typeof data.message === "string" && data.message ? data.message : "Revisa el panel de administración.");
     for (const admin of admins) {
-      merge(totals, await pushTo(db, "admin", admin.id, admin.fcmToken, title, body, data));
+      merge(totals, await pushTo(db, "admin", admin.id, title, body, data));
     }
   }
 

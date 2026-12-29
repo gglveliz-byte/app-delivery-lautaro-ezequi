@@ -274,7 +274,25 @@ Se utilizó el archivo de entorno entregado por el usuario sin exponer secretos.
    - Base de producción tras el despliegue: `migrations=21`, `orders=48`, `order_items=81`, `commission_entries=16`, `financial_movements=72`, `order_commerce_financials=8`, `reconciliation_runs=2` (una `schedule` al arrancar y una `manual`), `open_alerts=0`, `outbox_pending=0`.
 6. **Credenciales de administrador:** la `ADMIN_PASSWORD` del `.env` no coincidía con el hash del administrador existente porque `seedAdminUser` solo crea el admin si no existe y nunca actualiza su contraseña. Se alineó el hash del administrador de producción (`admin@admin.com`) con `ADMIN_PASSWORD`, se incrementó la versión de sesión de admin para revocar sesiones previas y se verificó login real en producción (`200 success=true role=admin`). El bloqueo temporal 429 observado tras los intentos fallidos previos se limpió al reiniciar el servicio (throttle en memoria). Se recomienda cambiar `admin123` por una contraseña más fuerte; si se cambia `ADMIN_PASSWORD` en Render, hay que rotar también el hash en la base.
 
-## 14. Pendiente del plan y bloqueos externos
+## 14. Incidente de notificaciones push cruzadas: causa y corrección (29-dic-2026)
+
+**Síntoma:** al confirmar liquidaciones desde el panel admin, el teléfono del usuario recibió push “Liquidación confirmada — Ajuste manual por $125.00 / $1570.00” sin tener sesión activa en esas cuentas.
+
+**Causa raíz encontrada en producción (solo lectura):**
+- `device_tokens` estaba vacío, pero `deliverPushForEvent` seguía usando las columnas legadas `users.fcm_token`, `drivers.fcm_token` y `customers.fcm_token` como fallback además de `device_tokens`.
+- El mismo token físico del teléfono estaba guardado en columnas legadas de varias cuentas: cliente 1, repartidor 1 (“Juan Motociclista”) y usuario comercio 117 (“La Esquina del Sabor”); en total había 19 tokens distintos repartidos en 6 usuarios, 3 repartidores y 18 clientes. La liquidación del comercio 1 ($850 + $720 = $1570) y del repartidor 1 ($125) resolvió esos tokens legados y notificó al teléfono.
+- `registerDeviceTokenFor` solo borraba duplicados del mismo rol (no entre roles) y escribía el espejo legado, que nunca se limpiaba al cambiar de cuenta/rol.
+
+**Corrección aplicada:**
+1. `server/events.ts`: el push se envía **exclusivamente** a `device_tokens` de la cuenta y rol destino; se eliminó el fallback a `fcm_token` legado.
+2. `server/lib/device-tokens.ts`: un token físico pertenece a **una sola cuenta y rol** a la vez; al registrarlo se borra de cualquier otra cuenta/rol, se purgan las copias legadas de ese token y ya no se escribe el espejo `fcm_token`. El logout desvincula solo el token indicado (o todos los de la cuenta).
+3. Migración `0021_purge_legacy_push_tokens`: limpia `fcm_token` en `users`, `drivers` y `customers`. Aplicada a producción: 21 → **22 migraciones**; tokens legados 27 → **0** (6 usuarios + 3 repartidores + 18 clientes); `device_tokens` vacío.
+4. `scripts/upgrade-production-schema.mjs`: corregido para ejecutar también migraciones de journal no registradas cuando el esquema de columnas ya está completo (antes una migración de datos como la 0021 se saltaba por estar “compatible”).
+5. Pruebas: nuevo caso en `api/event-matrix.integration.test.ts` (5º test): tokens legados sin `device_tokens` no reciben push; el mismo teléfono registrado en otro comercio deja de recibir del anterior y purga copias legadas; el cambio de rol (comercio → repartidor) transfiere el token; admin solo recibe en dispositivos admin; logout desvincula el dispositivo. Suite completa: **31 archivos, 121 pruebas aprobadas**.
+
+**Efecto para el usuario:** el teléfono deja de recibir notificaciones de cuentas en las que no inició sesión. Cada vez que se abra la app con una sesión activa se registrará el token únicamente para esa cuenta/rol; al cerrar sesión se desvincula. Si la app instalada conserva una sesión antigua de otra cuenta, hay que cerrar sesión en esa cuenta para dejar de recibir sus avisos.
+
+## 15. Pendiente del plan y bloqueos externos
 
 1. **Pruebas en dispositivos físicos y push real (T01–T47, T31–T34, T38):** el backend está desplegado y las credenciales FCM/APNs validadas contra los proveedores, pero falta confirmar recepción real en Android/iPhone (app cerrada/segundo plano/pantalla bloqueada), GPS en segundo plano y permisos. También falta confirmar que las variables multilínea de Render (`FIREBASE_SERVICE_ACCOUNT_JSON`, `APNS_KEY_P8`) estén cargadas completas en el panel.
 2. **Auditoría visual final** de pantallas en 320–1440 px con backend real (búsqueda, seguimiento, chat, perfil, comercio, motociclista, equipo comercial).

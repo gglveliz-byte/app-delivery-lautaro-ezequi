@@ -640,4 +640,90 @@ describe.skipIf(!disposable)("Fase 10: matriz de eventos (outbox + push)", () =>
       if (driver2Id) await db.delete(drivers).where(eq(drivers.id, driver2Id));
     }
   }, 60000);
+
+  it("aislamiento push: tokens legados ignorados y un teléfono recibe solo la cuenta/rol activo", async () => {
+    const base = await seedBase(1);
+    const other = base.extra[0];
+    const orderIds: number[] = [];
+    try {
+      const { customerApi } = apis(base);
+      const { order } = await customerApi.order.create({
+        customerId: base.customer.id, customerPhone: base.customer.phone, deliveryAddress: base.customer.address,
+        paymentMethod: "cash", clientReference: `ev-push-${base.s}-${randomUUID()}`,
+        items: [{ commerceId: base.shop.id, productId: base.product.id, quantity: 1 }],
+      });
+      orderIds.push(order.id);
+      await db.update(orders).set({ driverId: base.driver.id, status: "ready_for_pickup" }).where(eq(orders.id, order.id));
+      const orderCh = `order:${order.id}`;
+      const shopCh = `commerce:${base.shop.id}`;
+      const otherShopCh = `commerce:${other.shop.id}`;
+      const driverCh = `driver:${base.driver.id}`;
+
+      // 1) Tokens legados en columnas fcm_token SIN device_tokens: ya no reciben push.
+      const legacy = `legacy-token-${base.s}`;
+      await db.update(customers).set({ fcmToken: legacy }).where(eq(customers.id, base.customer.id));
+      await db.update(drivers).set({ fcmToken: legacy }).where(eq(drivers.id, base.driver.id));
+      await db.update(users).set({ fcmToken: legacy }).where(inArray(users.id, [base.merchant.id, base.admin.id]));
+      pushMock.sent.length = 0;
+      const legacyShop = await eventsMod.deliverPushForEvent(shopCh, { type: "new_order", orderId: order.id });
+      const legacyOrder = await eventsMod.deliverPushForEvent(orderCh, { type: "status_update", status: "accepted" });
+      const legacyDriver = await eventsMod.deliverPushForEvent(driverCh, { type: "order_assigned", orderId: order.id });
+      const legacyAdmin = await eventsMod.deliverPushForEvent("admin:alerts", { type: "new_order", orderId: order.id });
+      expect([legacyShop.sent, legacyOrder.sent, legacyDriver.sent, legacyAdmin.sent]).toEqual([0, 0, 0, 0]);
+      expect(pushMock.sent).toHaveLength(0);
+
+      const { registerDeviceTokenFor, unlinkSessionDevices } = await import("../server/lib/device-tokens");
+      const phoneToken = `phone-${base.s}`;
+
+      // 2) Registro del teléfono para el comercio A: recibe solo el comercio A.
+      await registerDeviceTokenFor("merchant", base.merchant.id, phoneToken, "android");
+      pushMock.sent.length = 0;
+      expect((await eventsMod.deliverPushForEvent(shopCh, { type: "new_order", orderId: order.id })).sent).toBe(1);
+      expect((await eventsMod.deliverPushForEvent(otherShopCh, { type: "new_order", orderId: order.id })).sent).toBe(0);
+      expect(pushMock.sent.map((entry) => entry.token)).toEqual([phoneToken]);
+
+      // 3) El mismo teléfono inicia sesión con el comercio B: deja de recibir del comercio A
+      //    y se purgan las copias legadas de ese token en otras cuentas.
+      await db.update(customers).set({ fcmToken: phoneToken }).where(eq(customers.id, base.customer.id));
+      await db.update(users).set({ fcmToken: phoneToken }).where(eq(users.id, base.merchant.id));
+      await registerDeviceTokenFor("merchant", other.merchant.id, phoneToken, "android");
+      pushMock.sent.length = 0;
+      expect((await eventsMod.deliverPushForEvent(shopCh, { type: "new_order", orderId: order.id })).sent).toBe(0);
+      expect((await eventsMod.deliverPushForEvent(otherShopCh, { type: "new_order", orderId: order.id })).sent).toBe(1);
+      expect(pushMock.sent.map((entry) => entry.token)).toEqual([phoneToken]);
+      const [legacyPurged] = await db.select({ cTok: customers.fcmToken, uTok: users.fcmToken })
+        .from(customers).innerJoin(users, eq(users.id, base.merchant.id))
+        .where(eq(customers.id, base.customer.id));
+      expect(legacyPurged).toEqual({ cTok: null, uTok: null });
+      const ownerRows = await db.select().from(deviceTokens).where(eq(deviceTokens.token, phoneToken));
+      expect(ownerRows).toEqual([expect.objectContaining({ role: "merchant", ownerId: other.merchant.id })]);
+
+      // 4) El mismo teléfono cambia de rol (repartidor): deja de recibir como comercio y recibe como repartidor.
+      await registerDeviceTokenFor("driver", base.driver.id, phoneToken, "android");
+      pushMock.sent.length = 0;
+      expect((await eventsMod.deliverPushForEvent(otherShopCh, { type: "new_order", orderId: order.id })).sent).toBe(0);
+      expect((await eventsMod.deliverPushForEvent(driverCh, { type: "order_assigned", orderId: order.id })).sent).toBe(1);
+      expect(pushMock.sent.map((entry) => entry.token)).toEqual([phoneToken]);
+      const driverTokenRows = await db.select().from(deviceTokens).where(eq(deviceTokens.ownerId, base.driver.id));
+      expect(driverTokenRows).toEqual([expect.objectContaining({ role: "driver", token: phoneToken })]);
+
+      // 5) Admin: solo dispositivos registrados como admin; el token legado viejo no se usa.
+      const adminToken = `admin-dev-${base.s}`;
+      await registerDeviceTokenFor("admin", base.admin.id, adminToken, "ios");
+      pushMock.sent.length = 0;
+      expect((await eventsMod.deliverPushForEvent("admin:alerts", { type: "new_order", orderId: order.id })).sent).toBe(1);
+      expect(pushMock.sent.map((entry) => entry.token)).toEqual([adminToken]);
+      expect(pushMock.sent.some((entry) => entry.token === legacy)).toBe(false);
+
+      // 6) Cerrar sesión desvincula el dispositivo: no vuelve a recibir avisos.
+      await unlinkSessionDevices({ driver: { id: base.driver.id } }, phoneToken);
+      pushMock.sent.length = 0;
+      expect((await eventsMod.deliverPushForEvent(driverCh, { type: "order_assigned", orderId: order.id })).sent).toBe(0);
+      const remaining = await db.select().from(deviceTokens)
+        .where(and(eq(deviceTokens.role, "driver"), eq(deviceTokens.ownerId, base.driver.id)));
+      expect(remaining).toHaveLength(0);
+    } finally {
+      await cleanup(base, orderIds);
+    }
+  }, 60000);
 });

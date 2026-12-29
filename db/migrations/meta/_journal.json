@@ -148,6 +148,13 @@
       "when": 1798560607102,
       "tag": "0020_slow_turbo",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798578398773,
+      "tag": "0021_purge_legacy_push_tokens",
+      "breakpoints": true
     }
   ]
 }

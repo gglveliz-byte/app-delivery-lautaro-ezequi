@@ -146,13 +146,22 @@ try {
   phase = "inspect";
   const pending = missing(additions, already);
   const ready = await ledgerReady();
-  if (!pending.length && ready) {
+  const journal = JSON.parse(await readFile(new URL("meta/_journal.json", migrations), "utf8"));
+  const registry = await client.query("SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS exists");
+  // Migraciones del journal todavía no registradas (p. ej. datos como la purga 0021) aunque el
+  // esquema de columnas ya esté completo: deben ejecutarse igual.
+  let unregistered = [];
+  if (registry.rows[0]?.exists) {
+    const appliedRows = await client.query("SELECT created_at FROM drizzle.__drizzle_migrations");
+    const appliedWhen = new Set(appliedRows.rows.map((row) => String(row.created_at)));
+    unregistered = upgradeEntries(journal.entries).filter((entry) => !appliedWhen.has(String(entry.when)));
+  }
+  if (!pending.length && ready && unregistered.length === 0) {
     await client.query("COMMIT");
     console.info("[schema-upgrade] esquema compatible; no se cambiaron datos");
   } else {
-    console.info("[schema-upgrade] completando esquema:", pending.join(", ") || "trigger de comisiones");
-    const journal = JSON.parse(await readFile(new URL("meta/_journal.json", migrations), "utf8"));
-    const registry = await client.query("SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS exists");
+    console.info("[schema-upgrade] completando esquema:", pending.join(", ") || "trigger de comisiones",
+      unregistered.length ? `(migraciones pendientes: ${unregistered.map((entry) => entry.tag).join(", ")})` : "");
     // Every journal entry from the baseline onwards is applied. Each statement is
     // checked against the catalog first so a base upgraded with db:push (no
     // migration registry) and a base upgraded by this script converge.

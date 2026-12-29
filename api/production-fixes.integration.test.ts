@@ -224,6 +224,9 @@ describe.skipIf(!disposable)("correcciones críticas de producción", () => {
     await registerDeviceTokenFor("customer", c1.id, `tok-B-${s}`, "ios");
     let rows = await db.select().from(deviceTokens).where(and(eq(deviceTokens.role, "customer"), eq(deviceTokens.ownerId, c1.id)));
     expect(rows.map((r) => r.token).sort()).toEqual([`tok-A-${s}`, `tok-B-${s}`].sort());
+    // El registro ya no escribe el espejo legado fcm_token (solo cuenta device_tokens).
+    const [c1Registered] = await db.select().from(customers).where(eq(customers.id, c1.id));
+    expect(c1Registered.fcmToken).toBeNull();
 
     // El mismo dispositivo inicia sesión con otra cuenta: deja de recibir avisos de la anterior.
     await registerDeviceTokenFor("customer", c2.id, `tok-A-${s}`);
