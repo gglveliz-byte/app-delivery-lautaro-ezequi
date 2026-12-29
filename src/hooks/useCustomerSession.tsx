@@ -15,6 +15,8 @@ const CustomerSessionContext = createContext<{
   login: (customer: CustomerSession) => void;
   logout: () => Promise<void>;
   checkingSession: boolean;
+  checkError: boolean;
+  retryCheck: () => void;
   isAuthenticated: boolean;
   refreshToken: () => Promise<boolean>;
 } | null>(null);
@@ -22,30 +24,56 @@ const CustomerSessionContext = createContext<{
 export function CustomerSessionProvider({ children }: { children: ReactNode }) {
   const [customer, setCustomer] = useState<CustomerSession | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [checkError, setCheckError] = useState(false);
+  const [checkNonce, setCheckNonce] = useState(0);
 
   useEffect(() => {
-    const serialized = superjson.serialize({});
-    const abort = new AbortController();
-    const timer = window.setTimeout(() => abort.abort(), 10_000);
     let mounted = true;
-    fetch(`/api/trpc/customer.checkAuth?input=${encodeURIComponent(JSON.stringify(serialized))}`, {
-      method: "GET",
-      credentials: "include",
-      signal: abort.signal,
-    })
-      .then(r => r.json())
-      .then((data) => {
-        if (!mounted || !data.result?.data) return;
-        const result = superjson.deserialize<{ customer: CustomerSession | null }>(data.result.data);
-        if (result.customer) setCustomer(result.customer);
-      })
-      .catch(() => {})
-      .finally(() => { if (mounted) setCheckingSession(false); });
-    return () => { mounted = false; clearTimeout(timer); abort.abort(); };
-  }, []);
+    let retryTimer: number | undefined;
+    let activeAbort: AbortController | null = null;
+
+    // La cookie httpOnly es la fuente de verdad. Si falla la red, reintentar sin cerrar la sesión.
+    const run = async (attempt: number) => {
+      activeAbort = new AbortController();
+      const abortTimer = window.setTimeout(() => activeAbort?.abort(), 10_000);
+      try {
+        const serialized = superjson.serialize({});
+        const res = await fetch(`/api/trpc/customer.checkAuth?input=${encodeURIComponent(JSON.stringify(serialized))}`, {
+          method: "GET",
+          credentials: "include",
+          signal: activeAbort.signal,
+        });
+        const data = await res.json().catch(() => null);
+        const raw = data?.result?.data;
+        if (!res.ok || raw === undefined) throw new Error("session-check-failed");
+        if (!mounted) return;
+        const result = superjson.deserialize<{ customer: CustomerSession | null }>(raw);
+        setCustomer(result.customer ?? null);
+        setCheckError(false);
+        setCheckingSession(false);
+      } catch {
+        if (!mounted) return;
+        if (attempt < 2) {
+          retryTimer = window.setTimeout(() => { void run(attempt + 1); }, 800 * (attempt + 1));
+        } else {
+          setCheckError(true);
+          setCheckingSession(false);
+        }
+      } finally {
+        clearTimeout(abortTimer);
+      }
+    };
+    void run(0);
+    return () => {
+      mounted = false;
+      if (retryTimer) clearTimeout(retryTimer);
+      activeAbort?.abort();
+    };
+  }, [checkNonce]);
 
   const login = useCallback((customerData: CustomerSession) => {
     setCustomer(customerData);
+    setCheckError(false);
     setCheckingSession(false);
   }, []);
 
@@ -59,6 +87,13 @@ export function CustomerSessionProvider({ children }: { children: ReactNode }) {
     if (!response.ok) throw new Error("No se pudo cerrar la sesión");
     clearSession();
     setCustomer(null);
+    setCheckError(false);
+  }, []);
+
+  const retryCheck = useCallback(() => {
+    setCheckError(false);
+    setCheckingSession(true);
+    setCheckNonce((value) => value + 1);
   }, []);
 
   const refreshToken = useCallback(async () => {
@@ -72,9 +107,12 @@ export function CustomerSessionProvider({ children }: { children: ReactNode }) {
       const deserialized = superjson.deserialize<{ customer: CustomerSession | null } | undefined>(data.result?.data);
       if (deserialized?.customer) {
         setCustomer(deserialized.customer);
+        setCheckError(false);
         return true;
       }
-    } catch {}
+    } catch {
+      // sin conexión: se conserva la sesión actual y se reintenta en el próximo ciclo
+    }
     return false;
   }, []);
 
@@ -88,7 +126,9 @@ export function CustomerSessionProvider({ children }: { children: ReactNode }) {
   }, [refreshToken]);
 
   return (
-    <CustomerSessionContext.Provider value={{ customer, login, logout, checkingSession, isAuthenticated: !!customer, refreshToken }}>
+    <CustomerSessionContext.Provider value={{
+      customer, login, logout, checkingSession, checkError, retryCheck, isAuthenticated: !!customer, refreshToken,
+    }}>
       {children}
     </CustomerSessionContext.Provider>
   );

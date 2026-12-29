@@ -23,6 +23,7 @@ export function useAuth() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ json: input }),
+      credentials: "include",
     });
     const data = await res.json();
     const result = data?.result?.data?.json;

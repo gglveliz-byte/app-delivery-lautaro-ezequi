@@ -292,7 +292,18 @@ Se utilizó el archivo de entorno entregado por el usuario sin exponer secretos.
 
 **Efecto para el usuario:** el teléfono deja de recibir notificaciones de cuentas en las que no inició sesión. Cada vez que se abra la app con una sesión activa se registrará el token únicamente para esa cuenta/rol; al cerrar sesión se desvincula. Si la app instalada conserva una sesión antigua de otra cuenta, hay que cerrar sesión en esa cuenta para dejar de recibir sus avisos.
 
-## 15. Pendiente del plan y bloqueos externos
+## 15. Persistencia de sesiones en todos los paneles (29-dic-2026)
+
+Revisión de logins y sesiones (admin, comercio, repartidor, cliente y equipo comercial):
+
+- **Duraciones unificadas:** admin y comercio tenían refresh de **7 días** y el equipo comercial una cookie de **12 horas sin renovación**; cliente y repartidor ya tenían 30 días. Ahora todos usan **sesión deslizante de 30 días**: cada renovación de acceso (automática en el backend) o consulta de sesión renueva también el refresh. El panel comercial renueva su cookie en cada `commercial.session` (consulta periódica cada 30 s).
+- **Cookies de refresh:** cliente y repartidor forzaban `SameSite=None` incluso en HTTP local (donde el navegador puede rechazarla); ahora respetan las opciones del entorno (`Lax` local, `None; Secure` HTTPS/producción) como admin y comercio.
+- **Restauración tras recargar/limpiar almacenamiento local:** `SessionGuard` verifica contra el backend usando la cookie httpOnly; si `qs_session`, `merchant_user` o `driver_user` faltan pero la cookie sigue vigente, restaura el espejo local automáticamente sin pedir login. `login.checkAuth` ahora devuelve `commerceId` del comercio para reconstruir `merchant_user`.
+- **Sin cierres de sesión por fallos de red:** antes un error temporal en `login.checkAuth` o `customer.checkAuth` (o un timeout) cerraba la sesión y mandaba al login. Ahora se reintenta (3 intentos con espera creciente); si la red sigue fallando se muestra “Reintentar” manteniendo la sesión guardada. Solo una respuesta definitiva del backend sin sesión redirige al login.
+- **Validación de refresh:** `login.refresh` solo devuelve éxito si la cuenta sigue existiendo y con el rol correcto (admin/comercio/cliente); el repartidor ya validaba `active`.
+- **Pruebas:** `api/session-persistence.integration.test.ts` (2): login de los 5 perfiles emite refresh con `Max-Age` de 30 días; `checkAuth` y `refresh` usando solo la cookie de refresh renuevan tokens y restauran la sesión (incluido `commerceId` del comercio); `commercial.session` renueva la cookie; sin cookies o con refresh inválido no se restaura ninguna sesión. Suite completa: **32 archivos, 123 pruebas aprobadas**.
+
+## 16. Pendiente del plan y bloqueos externos
 
 1. **Pruebas en dispositivos físicos y push real (T01–T47, T31–T34, T38):** el backend está desplegado y las credenciales FCM/APNs validadas contra los proveedores, pero falta confirmar recepción real en Android/iPhone (app cerrada/segundo plano/pantalla bloqueada), GPS en segundo plano y permisos. También falta confirmar que las variables multilínea de Render (`FIREBASE_SERVICE_ACCOUNT_JSON`, `APNS_KEY_P8`) estén cargadas completas en el panel.
 2. **Auditoría visual final** de pantallas en 320–1440 px con backend real (búsqueda, seguimiento, chat, perfil, comercio, motociclista, equipo comercial).

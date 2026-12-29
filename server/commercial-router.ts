@@ -1,6 +1,6 @@
 ﻿import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
-import { asc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { categories, commerces, commercialTeam, products, users } from "@db/schema";
@@ -75,7 +75,15 @@ const shopInput = z.strictObject({
 }).refine((v) => (v.lat === undefined) === (v.lng === undefined), "Completa ambas coordenadas o deja ambas en blanco.");
 
 export const commercialRouter = createRouter({
-  session: publicQuery.query(({ ctx }) => ({ user: ctx.commercial ?? null })),
+  session: publicQuery.query(async ({ ctx }) => {
+    // Sesión deslizante: cada consulta de sesión renueva la cookie 30 días si la cuenta sigue activa.
+    if (ctx.commercial) {
+      const [row] = await getDb().select({ sessionVersion: commercialTeam.sessionVersion }).from(commercialTeam)
+        .where(and(eq(commercialTeam.id, ctx.commercial.id), eq(commercialTeam.active, true))).limit(1);
+      if (row) await setCommercialCookie(ctx.resHeaders, ctx.req.headers, ctx.commercial.id, row.sessionVersion);
+    }
+    return { user: ctx.commercial ?? null };
+  }),
 
   signIn: publicQuery
     .input(z.strictObject({ email: email(320), password: loginPassword }))

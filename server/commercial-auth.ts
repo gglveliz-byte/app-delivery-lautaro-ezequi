@@ -8,7 +8,8 @@ import { getDb } from "./queries/connection";
 
 const COOKIE = "yallega_commercial";
 const AUDIENCE = "yallega:commercial";
-const MAX_AGE = 12 * 60 * 60;
+// Sesión deslizante de 30 días (se renueva mientras el panel comercial consulta la sesión).
+const MAX_AGE = 30 * 24 * 60 * 60;
 
 export const commercialSessionFields = {
   id: commercialTeam.id,

@@ -131,7 +131,15 @@ export const loginRouter = createRouter({
       return { authenticated: true, role: "admin", user: { id: ctx.admin.id, name: ctx.admin.name, email: ctx.admin.email, role: "admin" } };
     }
     if (ctx.merchant) {
-      return { authenticated: true, role: "merchant", user: { id: ctx.merchant.id, name: ctx.merchant.name, email: ctx.merchant.email, role: "merchant" } };
+      const [shop] = await getDb().select({ id: commerces.id }).from(commerces)
+        .where(eq(commerces.merchantUserId, ctx.merchant.id)).limit(1);
+      return {
+        authenticated: true, role: "merchant",
+        user: {
+          id: ctx.merchant.id, name: ctx.merchant.name, email: ctx.merchant.email, role: "merchant",
+          ...(shop ? { commerceId: shop.id } : {}),
+        },
+      };
     }
     if (ctx.driver) {
       return { authenticated: true, role: "driver", user: { id: ctx.driver.id, name: ctx.driver.name, phone: ctx.driver.phone, role: "driver" } };
@@ -172,8 +180,8 @@ export const loginRouter = createRouter({
     if (adminRefresh) {
       const userId = await verifyAdminRefreshToken(adminRefresh);
       if (userId) {
-        await setAdminCookie(ctx.resHeaders, ctx.req.headers, userId);
-        return { success: true, role: "admin" };
+        const saved = await setAdminCookie(ctx.resHeaders, ctx.req.headers, userId);
+        if (saved) return { success: true, role: "admin" };
       }
     }
 
@@ -184,8 +192,8 @@ export const loginRouter = createRouter({
       if (driverId) {
         const [driver] = await getDb().select({ active: drivers.active }).from(drivers).where(eq(drivers.id, driverId));
         if (driver && driver.active !== false) {
-          await setDriverCookies(ctx.resHeaders, ctx.req.headers, driverId);
-          return { success: true, role: "driver" };
+          const saved = await setDriverCookies(ctx.resHeaders, ctx.req.headers, driverId);
+          if (saved) return { success: true, role: "driver" };
         }
       }
     }
@@ -195,8 +203,8 @@ export const loginRouter = createRouter({
     if (merchantRefresh) {
       const userId = await verifyMerchantRefreshToken(merchantRefresh);
       if (userId) {
-        await setMerchantCookie(ctx.resHeaders, ctx.req.headers, userId);
-        return { success: true, role: "merchant" };
+        const saved = await setMerchantCookie(ctx.resHeaders, ctx.req.headers, userId);
+        if (saved) return { success: true, role: "merchant" };
       }
     }
 
@@ -205,8 +213,8 @@ export const loginRouter = createRouter({
     if (customerRefresh) {
       const customerId = await verifyRefreshToken(customerRefresh);
       if (customerId) {
-        await setCustomerCookies(ctx.resHeaders, ctx.req.headers, customerId);
-        return { success: true, role: "customer" };
+        const saved = await setCustomerCookies(ctx.resHeaders, ctx.req.headers, customerId);
+        if (saved) return { success: true, role: "customer" };
       }
     }
 

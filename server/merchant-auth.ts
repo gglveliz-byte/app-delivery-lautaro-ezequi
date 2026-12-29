@@ -8,7 +8,8 @@ import { issueSessionClaims, sessionClaimsValid } from "./session-store";
 
 const JWT_ALG = "HS256";
 const ACCESS_EXPIRY = "24 hours";
-const REFRESH_EXPIRY = "7 days";
+// Sesión deslizante de 30 días: cada renovación de acceso renueva también el refresh.
+const REFRESH_EXPIRY = "30 days";
 
 export async function signMerchantToken(userId: number) {
   const session = await issueSessionClaims("merchant", userId);
@@ -70,7 +71,7 @@ export async function setMerchantCookie(resHeaders: Headers, reqHeaders: Headers
   }));
   resHeaders.append("Set-Cookie", serializeCookie("quickgo_merchant_refresh", refreshToken, {
     ...cookieOpts,
-    maxAge: 7 * 24 * 60 * 60,
+    maxAge: 30 * 24 * 60 * 60,
     path: "/",
     httpOnly: true,
   }));

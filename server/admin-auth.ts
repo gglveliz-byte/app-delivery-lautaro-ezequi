@@ -8,8 +8,9 @@ import { issueSessionClaims, sessionClaimsValid } from "./session-store";
 
 const JWT_ALG = "HS256";
 const ACCESS_EXPIRY = "15 minutes";
-const REFRESH_EXPIRY = "7 days";
-const REFRESH_MAX_AGE = 7 * 24 * 60 * 60;
+// Sesión deslizante de 30 días: cada renovación de acceso renueva también el refresh.
+const REFRESH_EXPIRY = "30 days";
+const REFRESH_MAX_AGE = 30 * 24 * 60 * 60;
 
 export async function signAdminToken(userId: number) {
   const session = await issueSessionClaims("admin", userId);

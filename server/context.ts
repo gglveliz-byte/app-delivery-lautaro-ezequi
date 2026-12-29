@@ -102,7 +102,7 @@ async function getDriverFromCookie(headers: Headers, resHeaders: Headers): Promi
       if (driverId) {
         const cookieOpts = getSessionCookieOptions(headers);
         resHeaders.append("Set-Cookie", serializeCookie("quickgo_driver_token", tokens.access, { ...cookieOpts, maxAge: 24 * 60 * 60, path: "/", httpOnly: true }));
-        resHeaders.append("Set-Cookie", serializeCookie("quickgo_driver_refresh", tokens.refresh, { ...cookieOpts, maxAge: 30 * 24 * 60 * 60, path: "/", httpOnly: true, sameSite: "None" }));
+        resHeaders.append("Set-Cookie", serializeCookie("quickgo_driver_refresh", tokens.refresh, { ...cookieOpts, maxAge: 30 * 24 * 60 * 60, path: "/", httpOnly: true }));
       }
     }
   }

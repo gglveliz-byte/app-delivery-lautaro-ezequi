@@ -78,7 +78,6 @@ export async function setCustomerCookies(resHeaders: Headers, reqHeaders: Header
     maxAge: 30 * 24 * 60 * 60,
     path: "/",
     httpOnly: true,
-    sameSite: "None",
   }));
   return customer;
 }
