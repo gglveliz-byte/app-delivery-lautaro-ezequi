@@ -106,7 +106,9 @@ y observaciones. Puntos críticos por bloque:
 - Registro de logs del backend durante las pruebas (sin secretos) para verificar reintentos del outbox y ausencia de duplicados.
 - Fecha y firma de aceptación; cualquier FALLA vuelve a la lista de bloqueo de producción.
 
-## 3. Runbook de despliegue a producción (pendiente de ventana / acceso Render)
+## 3. Runbook de despliegue a producción
+
+**Estado: ejecutado el 29-dic-2026** (commit `0a1d563` en GitHub → deploy Render; backup previo `pg_dump` 18.7 con SHA-256 `f139b4ae…4d22`; esquema 6→21 migraciones y backfill 72 movimientos/8 snapshots aplicados en Neon; `/api/health` producción `200 {"ready":true}`; conciliación `ok=true`, 3 pedidos revisados, 0 diferencias; 45 movimientos legados de 5 pedidos quedan marcados `requires_reconciliation` para revisión administrativa). El runbook se conserva para futuras ventanas:
 
 Estado actual de Neon producción: 6 migraciones registradas (0000–0005), sin tablas de 0014–0020. El código nuevo está en el repositorio local sin commits; el ensayo completo sobre copia real de producción ya pasó (ver §1.3 y el informe §12).
 

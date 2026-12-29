@@ -262,12 +262,24 @@ Se utilizó el archivo de entorno entregado por el usuario sin exponer secretos.
 
 - No se aplicaron migraciones ni backfill sobre Neon producción, ni se desplegó código en Render (no hay API/acceso de Render en el entorno entregado). La base de producción sigue con 6 migraciones registradas y sin las tablas nuevas. El orden recomendado y los comandos están en `docs/ENSAYO_RESPALDO_Y_PRUEBAS_DISPOSITIVOS.md` §3.
 
-## 13. Pendiente del plan y bloqueos externos
+## 13. Despliegue a producción ejecutado (29-dic-2026)
 
-1. **Ventana de despliegue a producción (Render + Neon):** aplicar el esquema con `upgrade-production-schema.mjs`, ejecutar backfill y conciliación, desplegar el código nuevo y verificar `/api/health`; requiere acceso a Render o ejecutar el runbook §3 en la ventana acordada.
-2. **Auditoría visual final de pantallas:** la revisión de código de búsqueda, seguimiento, chat, perfil, comercio, motociclista y equipo comercial quedó aplicada; falta el recorrido manual/visual en 320–1440 px con backend real y datos de staging.
-3. **GPS y dispositivos (T31–T34) y notificaciones push reales (T01–T47/T38):** el backend ya valida credenciales FCM/APNs y la copia de producción pasa health/login/conciliación, pero falta confirmar recepción real en Android/iPhone físicos, segundo plano, pantalla bloqueada y permisos.
-4. **Validación en Render:** rotación de `APP_SECRET` con período de gracia, operación multiinstancia con LISTEN/NOTIFY, reinicio del servicio (T35) y disponibilidad del programador de liquidaciones.
-5. **T40 formal:** el ensayo con copia real de producción ya pasó (dump→restore→upgrade→backfill→conciliación, RTO local 1,9 s + 16,5 s de dump). Queda documentar RPO/RTO acordados y repetir la restauración desde el backup automático del proveedor en la ventana de producción.
+1. **Backup previo de producción:** `pg_dump` 18.7 en vivo contra Neon, `8.957.342` bytes, SHA-256 `f139b4ae…4d22`, 13,9 s.
+2. **Esquema en producción:** `scripts/upgrade-production-schema.mjs` aplicado a Neon: `drizzle.__drizzle_migrations` 6 → **21**, 14 tablas nuevas creadas, datos intactos (48 pedidos, 81 ítems, 16 comisiones legadas, 11 usuarios, 24 clientes, 14 comercios, 37 productos).
+3. **Backfill del libro financiero:** dry-run → `--apply` → verificación: 8 pedidos entregados procesados, **72 movimientos** (todos `legacy=true`) y **8 snapshots**; pasada final `ordersMissingLedger: 0`, `processedOrders: 0`. Quedan **45 movimientos en 5 pedidos entregados marcados `requires_reconciliation`** porque provienen de 10 asientos legados liquidados sin fecha/responsable (`settled=true, settled_at IS NULL`): quedan bloqueados para liquidaciones automáticas nuevas y pendientes de revisión administrativa. Los 3 pedidos con comisiones pendientes (6 asientos) no se solapan con esos 5 y concilian sin diferencias.
+4. **GitHub + Render:** commit `0a1d563` subido a `origin/master`; Render reconstruyó y desplegó el contenedor. Se corrigió el `Dockerfile` para copiar `scripts/upgrade-plan.mjs` (requerido por el CMD de arranque que ejecuta el upgrade). El arranque quedó confirmado a las **19:31:45 UTC** (primera conciliación `schedule` registrada por el programador).
+5. **Verificación contra producción (`https://app-delivery-lautaro-ezequi.onrender.com`):**
+   - `/api/health` → `200 {"ready":true}`; home → 200 (`assets/index-89u7oZBt.js`); `category.list` → 200 (8); `commerce.list` → 200 (11); `settlement.runs` sin sesión → 401 (ruta nueva activa).
+   - Con un administrador temporal de verificación (creado y **eliminado** al terminar, sin tocar la contraseña del admin real): login 200; `admin.dashboard` 200 con bloque `financial` (`ledgerOrders: 8`, `deliveredSalesCents: 27180000`, `collectedCents: 27980000`, `commerceNetPayableCents: 24462000`, `platformNetMarginCents: 2918000`, `openAlerts: 0`); `settlement.runReconciliation` → `200 ok=true, checkedOrders=3, issuesCount=0, alertsCreated=0`; `admin.commissions` → 200 (16 asientos legados).
+   - Base de producción tras el despliegue: `migrations=21`, `orders=48`, `order_items=81`, `commission_entries=16`, `financial_movements=72`, `order_commerce_financials=8`, `reconciliation_runs=2` (una `schedule` al arrancar y una `manual`), `open_alerts=0`, `outbox_pending=0`.
+6. **Recordatorio de credenciales:** la contraseña `ADMIN_PASSWORD` del archivo de entorno **no coincide** con el hash del administrador real de producción; no se modificó. El administrador debe ingresar con su contraseña actual (la del `.env` solo aplica al sembrado inicial).
 
-Hasta completar 1–4 y cerrar 5 con evidencia firmada, el sistema **no debe abrirse a producción**.
+## 14. Pendiente del plan y bloqueos externos
+
+1. **Pruebas en dispositivos físicos y push real (T01–T47, T31–T34, T38):** el backend está desplegado y las credenciales FCM/APNs validadas contra los proveedores, pero falta confirmar recepción real en Android/iPhone (app cerrada/segundo plano/pantalla bloqueada), GPS en segundo plano y permisos. También falta confirmar que las variables multilínea de Render (`FIREBASE_SERVICE_ACCOUNT_JSON`, `APNS_KEY_P8`) estén cargadas completas en el panel.
+2. **Auditoría visual final** de pantallas en 320–1440 px con backend real (búsqueda, seguimiento, chat, perfil, comercio, motociclista, equipo comercial).
+3. **Validación en Render:** rotación de `APP_SECRET` con período de gracia, operación multiinstancia con LISTEN/NOTIFY y reinicio del servicio (T35) en la plataforma.
+4. **Revisión administrativa de legados:** los 45 movimientos/5 pedidos marcados `requires_reconciliation` (asientos legados cerrados sin fecha) deben revisarse antes de intentar liquidarlos automáticamente.
+5. **T40 formal:** el ensayo con copia real y el respaldo previo al despliegue ya se ejecutaron; queda documentar RPO/RTO acordados con el proveedor y repetir la restauración desde el backup automático de Neon.
+
+El servicio está desplegado y operativo; para declarar **GO** de producción faltan las validaciones 1–3 con evidencia en dispositivos y en Render.
