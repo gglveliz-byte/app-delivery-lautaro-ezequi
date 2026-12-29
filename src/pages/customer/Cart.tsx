@@ -18,6 +18,7 @@ import { useCart } from "@/hooks/useCart";
 import { useCustomerSession } from "@/hooks/useCustomerSession";
 import { useCreateOrder, usePublicSettings, useCommerces } from "@/hooks/useDeliveryData";
 import { lineTotalCents, moneyToCents } from "@contracts/money";
+import { getCurrentPosition, geoErrorMessage, geoErrorReason } from "@/lib/geolocation";
 
 export default function Cart() {
   const navigate = useNavigate();
@@ -78,19 +79,13 @@ export default function Cart() {
 
   const handleGetLocation = async () => {
     setLocationError("");
-    if (!navigator.geolocation || !window.isSecureContext) {
-      setLocationError("No se puede usar el GPS aquí. Elegí o escribí una dirección.");
-      return;
-    }
     setGeoLoading(true);
     try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 12000, maximumAge: 30000, enableHighAccuracy: true })
-      );
-      setDeliveryLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      const pos = await getCurrentPosition();
+      setDeliveryLocation({ lat: pos.latitude, lng: pos.longitude });
       setAddressMode("current");
-    } catch {
-      setLocationError("No se pudo obtener tu ubicación. Revisá el permiso o escribí la dirección.");
+    } catch (err) {
+      setLocationError(geoErrorMessage(geoErrorReason(err), "location"));
     } finally {
       setGeoLoading(false);
     }

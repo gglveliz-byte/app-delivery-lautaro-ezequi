@@ -24,6 +24,7 @@
     "@capacitor/android": "^8.5.0",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.5.0",
+    "@capacitor/geolocation": "^8.2.7",
     "@capacitor/ios": "^8.5.0",
     "@capacitor/push-notifications": "^8.1.2",
     "@hono/node-server": "^1.14.3",

@@ -6,20 +6,8 @@ import { trpc } from "@/providers/trpc";
 import { customerOtpError, useCustomerOtp } from "@/hooks/useCustomerOtp";
 import CustomerOtpField from "@/components/CustomerOtpField";
 import PhoneInput from "@/components/PhoneInput";
-
-async function getAddressFromCoords(lat: number, lng: number): Promise<string> {
-  try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1&accept-language=es`,
-      { headers: { "User-Agent": "YALlega-App/1.0" } }
-    );
-    const data = await res.json();
-    if (data?.display_name) return data.display_name;
-    return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-  } catch {
-    return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-  }
-}
+import { getCurrentPosition, geoErrorMessage, geoErrorReason } from "@/lib/geolocation";
+import { getAddressFromCoords } from "@/lib/locationUtils";
 
 export default function Register() {
   const navigate = useNavigate();
@@ -30,21 +18,14 @@ export default function Register() {
   const [geoLoading, setGeoLoading] = useState(false);
 
   const handleGetLocation = async () => {
-    if (!navigator.geolocation) {
-      setError("Tu navegador no soporta geolocalización");
-      return;
-    }
     setGeoLoading(true);
     setError("");
     try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 })
-      );
-      const { latitude, longitude } = pos.coords;
+      const { latitude, longitude } = await getCurrentPosition();
       const addr = await getAddressFromCoords(latitude, longitude);
       setForm((f) => ({ ...f, address: addr }));
-    } catch {
-      setError("No pudimos obtener tu ubicación. Escribila manualmente.");
+    } catch (err) {
+      setError(geoErrorMessage(geoErrorReason(err), "address"));
     } finally {
       setGeoLoading(false);
     }

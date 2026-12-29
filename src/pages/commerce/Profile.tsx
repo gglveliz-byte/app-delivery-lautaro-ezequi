@@ -14,6 +14,7 @@ import L from "leaflet";
 import { useDeliveryMap } from "@/hooks/useDeliveryMap";
 import { mapCoordinates } from "@/lib/mapCoordinates";
 import MapTileWarning from "@/components/MapTileWarning";
+import { getCurrentPosition, geoErrorMessage, geoErrorReason } from "@/lib/geolocation";
 
 const profileSections = [
   { id: "datos", label: "Datos", Icon: Store },
@@ -143,22 +144,15 @@ export default function CommerceProfile() {
   };
 
   const handleGetLocation = async () => {
-    if (!navigator.geolocation) {
-      setGeoError("La ubicación no está disponible en este navegador. Puedes marcarla manualmente.");
-      return;
-    }
     setGeoError(null);
     setGeoLoading(true);
     try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 })
-      );
-      const lat = pos.coords.latitude;
-      const lng = pos.coords.longitude;
-      setForm((prev) => ({ ...prev, lat: lat.toFixed(6), lng: lng.toFixed(6) }));
-      map?.setView([lat, lng], 15);
-    } catch {
-      setGeoError("No se pudo acceder a tu ubicación. Activa el permiso o elige un punto en el mapa.");
+      const pos = await getCurrentPosition();
+      const { latitude, longitude } = pos;
+      setForm((prev) => ({ ...prev, lat: latitude.toFixed(6), lng: longitude.toFixed(6) }));
+      map?.setView([latitude, longitude], 15);
+    } catch (err) {
+      setGeoError(geoErrorMessage(geoErrorReason(err), "location"));
     } finally {
       setGeoLoading(false);
     }

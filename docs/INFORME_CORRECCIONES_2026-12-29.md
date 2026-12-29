@@ -303,7 +303,18 @@ Revisión de logins y sesiones (admin, comercio, repartidor, cliente y equipo co
 - **Validación de refresh:** `login.refresh` solo devuelve éxito si la cuenta sigue existiendo y con el rol correcto (admin/comercio/cliente); el repartidor ya validaba `active`.
 - **Pruebas:** `api/session-persistence.integration.test.ts` (2): login de los 5 perfiles emite refresh con `Max-Age` de 30 días; `checkAuth` y `refresh` usando solo la cookie de refresh renuevan tokens y restauran la sesión (incluido `commerceId` del comercio); `commercial.session` renueva la cookie; sin cookies o con refresh inválido no se restaura ninguna sesión. Suite completa: **32 archivos, 123 pruebas aprobadas**.
 
-## 16. Pendiente del plan y bloqueos externos
+## 16. Geolocalización en la app nativa: “No pudimos obtener tu ubicación” (29-dic-2026)
+
+**Causa:** en la app Capacitor, `navigator.geolocation` dentro del WebView no solicita el permiso de ubicación en tiempo de ejecución. El manifiesto declaraba `ACCESS_FINE_LOCATION`/`ACCESS_COARSE_LOCATION`, pero el proyecto no incluía un plugin de geolocalización que pidiera el permiso al usuario; al pulsar “Usar mi ubicación actual” Android devolvía permiso denegado o timeout (10 s) y la pantalla mostraba un mensaje genérico. Además, el reverso geográfico a Nominatim enviaba la cabecera `User-Agent`, prohibida en `fetch` del navegador.
+
+**Corrección:**
+- Dependencia `@capacitor/geolocation` (`^8.2.7`) y helper `src/lib/geolocation.ts`: en nativo revisa/solicita permiso (`checkPermissions`/`requestPermissions`) y obtiene la posición con `Geolocation.getCurrentPosition` (alta precisión, timeout 15 s, `maximumAge` 30 s); en web usa `navigator.geolocation` con las mismas opciones. Traduce los errores a causas (`permission`, `timeout`, `unavailable`, `unsupported`) y mensajes accionables en español.
+- Aplicado en **Registro**, **Perfil del cliente**, **Carrito** (ubicación de entrega) y **Perfil del comercio** (coordenadas del negocio). Si el permiso está bloqueado indica activarlo en Ajustes del teléfono; si el GPS no está disponible o vence el tiempo lo explica y mantiene la escritura manual.
+- `src/lib/locationUtils.ts`: sin cabecera `User-Agent` propia (el navegador la envía) y devuelve coordenadas si el reverso geográfico falla.
+- **Android:** `npx cap sync android` registró `@capacitor/app`, `@capacitor/geolocation` y `@capacitor/push-notifications`. Se compiló APK release firmado con `assembleRelease` (JDK 21): `android/app/build/outputs/apk/release/app-release.apk`, 6.075.598 bytes, certificado `CN=Ya Llega`, SHA-256 `8ea92466…14ec`. **Para que Android muestre el diálogo de permiso hay que instalar este APK**; en la app ya instalada sin el plugin se puede habilitar el permiso manualmente en Ajustes → Aplicaciones → Ya Llega → Permisos → Ubicación.
+- Pruebas: `api/geolocation.test.ts` (2 pruebas de mensajes/causas). Suite completa: **33 archivos, 125 pruebas aprobadas**.
+
+## 17. Pendiente del plan y bloqueos externos
 
 1. **Pruebas en dispositivos físicos y push real (T01–T47, T31–T34, T38):** el backend está desplegado y las credenciales FCM/APNs validadas contra los proveedores, pero falta confirmar recepción real en Android/iPhone (app cerrada/segundo plano/pantalla bloqueada), GPS en segundo plano y permisos. También falta confirmar que las variables multilínea de Render (`FIREBASE_SERVICE_ACCOUNT_JSON`, `APNS_KEY_P8`) estén cargadas completas en el panel.
 2. **Auditoría visual final** de pantallas en 320–1440 px con backend real (búsqueda, seguimiento, chat, perfil, comercio, motociclista, equipo comercial).

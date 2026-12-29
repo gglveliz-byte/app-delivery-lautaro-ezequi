@@ -19,6 +19,7 @@ import { useCustomerSession } from "@/hooks/useCustomerSession";
 import { useCustomerOrders, useUpdateCustomerProfile } from "@/hooks/useDeliveryData";
 import { CustomerBottomNav } from "@/components/CustomerBottomNav";
 import { getAddressFromCoords } from "@/lib/locationUtils";
+import { getCurrentPosition, geoErrorMessage, geoErrorReason } from "@/lib/geolocation";
 
 export default function CustomerProfile() {
   const navigate = useNavigate();
@@ -56,15 +57,15 @@ export default function CustomerProfile() {
   }
 
   const handleGetLocation = async () => {
-    if (!navigator.geolocation) return;
     setGeoLoading(true);
+    setAddressError("");
     try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 })
-      );
-      const addr = await getAddressFromCoords(pos.coords.latitude, pos.coords.longitude);
+      const { latitude, longitude } = await getCurrentPosition();
+      const addr = await getAddressFromCoords(latitude, longitude);
       setEditAddress(addr);
-    } catch {} finally {
+    } catch (err) {
+      setAddressError(geoErrorMessage(geoErrorReason(err), "address"));
+    } finally {
       setGeoLoading(false);
     }
   };
