@@ -55,6 +55,14 @@ Fecha: 26 de diciembre de 2026 (hora de Ecuador). Estado: **núcleo auditado y d
 - **Lint:** quedan ~344 errores históricos, sobre todo `any`, escapes y silencios de error; no se deben ocultar con supresiones globales.
 - **Notificaciones iOS:** la llave APNs y las variables en Render ya están configuradas; la autenticación con Apple fue validada. Falta una prueba de entrega a un iPhone real (no hay ningún token iOS registrado todavía), y verificar el comportamiento de la app en ese dispositivo.
 - **Revisión manual completa de UX:** el simulador cubre 43 recorridos, pero no todos los archivos/estados. Queda la pasada final de cada página a 320–1440 px y de estados lentos/error, además de brechas de accesibilidad y copy.
-- **App Review:** sigue pendiente. La app cargada en App Store es la web remota, por lo que los fixes ya desplegados los verá el revisor.
+- **App Store:** aprobada y publicada el 28-dic-2026 (1.0, `READY_FOR_SALE`), visible en Ecuador y Argentina. La app cargada en App Store es la web remota, por lo que los fixes ya desplegados los ve el usuario sin subir binario.
 - **Seguridad de sesiones:** evaluar rotación de `APP_SECRET` y cierre global de sesiones después de rotar contraseñas.
-- **Riesgo 4.2:** la app sigue cargando Render dentro de Capacitor; el riesgo de “web envuelta” no se elimina con esta ronda.
+- **Riesgo 4.2 (histórico):** Apple ya aprobó la 1.0; el riesgo de “web envuelta” quedó superado por la revisión. Reevaluar si cambia sustancialmente la app.
+
+## Google Play / Android (actualizado 29-dic-2026)
+
+- La app de delivery está publicada en Play como **Ya Llega** con package **`com.yallega.delivery`**, versión de producción **1.0.0** (3 países, 16 instalaciones al momento de la revisión). No confundir con la app de tránsito homónima de `com.yallega.app`.
+- La upload key original registrada en Play tiene SHA-256 `EF:52:D3:45:A6:56:F5:D0:96:E6:65:54:50:30:08:AD:56:DE:6C:74:8C:12:E0:9A:6A:1E:EA:2F:65:0D:7F:E6`; su clave privada no estaba en la PC ni en Git. El keystore local `yallega-upload.jks` (SHA-256 `8E:A9:24:...)` no coincidía.
+- **29-dic-2026:** se solicitó el restablecimiento de la clave de carga con `android/upload_certificate.pem`. Play mostró que la nueva clave entra en vigencia el **31-dic-2026 a las 7:01 p.m.**; no subir antes.
+- El proyecto local Android ya usa `com.yallega.delivery`, versionCode **2**, versionName **1.1**, y el `google-services.json` incluye el cliente Android nuevo de Firebase (también se registró `com.yallega.delivery` en el proyecto `ya-llega-a43cb`). El AAB corregido está compilado (5.797.863 bytes) e incluye `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` y `@capacitor/geolocation`.
+- Próximo paso tras activarse la clave: subir a Pruebas internas, verificar apertura y el diálogo nativo de ubicación, y luego promover a producción con confirmación del dueño.
