@@ -1,6 +1,6 @@
 # Ya Llega — contexto operativo persistente
 
-**Última actualización: 29-dic-2026, 19:25 (hora de Ecuador/Colombia).**
+**Última actualización: 1-ene-2027, 14:38 (hora de Ecuador/Colombia).**
 
 Esta carpeta es la copia de trabajo oficial del proyecto. Se guardó acá para que la información de App Store, Google Play, Render, llaves y evidencia no vuelva a perderse.
 
@@ -53,9 +53,9 @@ No confundir: `com.yallega.app` sigue siendo el bundle de iOS. **Android/Play ah
 ### Firma de Android — MUY IMPORTANTE
 
 - La **upload key registrada en Play** para la app de delivery tiene SHA-256 **`EF:52:D3:45:A6:56:F5:D0:96:E6:65:54:50:30:08:AD:56:DE:6C:74:8C:12:E0:9A:6A:1E:EA:2F:65:0D:7F:E6`**. Su clave privada NO está en esta PC (se buscó en repo, Antigravity, OneDrive, Downloads, Documents, Desktop, `.android`, basura y Git; no aparece).
-- El keystore local actual `app/android/yallega-upload.jks` (alias `upload`) tiene SHA-256 **`8E:A9:24:66:09:F4:E0:92:DE:5F:12:4F:63:64:53:A8:B9:72:AE:CE:02:C3:FA:2C:B7:11:B5:72:AB:60:14:EC`** (SHA-1 `4A:58:53:20:29:D8:40:BF:54:8D:33:DE:E2:C6:01:A9:6B:D1:16:EE`). **No es la upload key original.**
+- El keystore local `app/android/yallega-upload.jks` (alias `upload`) tiene SHA-256 **`8E:A9:24:66:09:F4:E0:92:DE:5F:12:4F:63:64:53:A8:B9:72:AE:CE:02:C3:FA:2C:B7:11:B5:72:AB:60:14:EC`** (SHA-1 `4A:58:53:20:29:D8:40:BF:54:8D:33:DE:E2:C6:01:A9:6B:D1:16:EE`). **No era la upload key original**, pero **desde el 1-ene-2027 es la upload key activa** tras el restablecimiento.
 - El **29-dic-2026** se solicitó en Play Console el **restablecimiento de la clave de carga** con `app/android/upload_certificate.pem` (certificado del keystore nuevo). Play mostró: **“Se está procesando tu nueva clave de carga y entrará en vigencia el 31 de diciembre de 2026 a la(s) 7:01 p.m.”** El correo de Google del 29-dic lo confirma: **1-ene-2027 a las 00:01 UTC** (= 31-dic 7:01 p.m. UTC-5) y da como huellas nuevas SHA-1 `4A:58:53:20:29:D8:40:BF:54:8D:33:DE:E2:C6:01:A9:6B:D1:16:EE` y MD5 `B8:30:FF:4B:F7:B0:86:2D:D1:91:FA:01:6C:7B:D2:8F`. El correo advierte que no se pueden subir AAB/APK nuevos hasta que la clave nueva sea válida.
-- **No subir el AAB antes de esa fecha/hora.** Después de activa, la upload key válida pasa a ser `yallega-upload.jks` (8E:A9...).
+- **1-ene-2027, 19:33 UTC:** verificado en Play Console que la upload key activa ya es `yallega-upload.jks` (SHA-256 8E:A9...).
 - No tocar/borrar la ficha de Play ni la versión 1.0.0.
 - No tocar el keystore de **Rapidy** en OneDrive (`...\Rapidy\android\app\rapidy-release.jks`, SHA-256 `FD:29:...`). Solo se leyó para comparar.
 
@@ -64,16 +64,17 @@ No confundir: `com.yallega.app` sigue siendo el bundle de iOS. **Android/Play ah
 - `app/android/app/build.gradle` quedó con `applicationId "com.yallega.delivery"`, `versionCode 2`, `versionName "1.1"`, signing config con `yallega-upload.jks`. `namespace` sigue siendo `com.yallega.app` (correcto; no hace falta mover clases).
 - `app/android/app/google-services.json` ahora incluye `com.yallega.app` **y** `com.yallega.delivery`.
 - Se registró la app Android `com.yallega.delivery` en el proyecto Firebase **`ya-llega-a43cb`** (alias "Ya Llega delivery"). El archivo `google-services.json` renovado está en `app/android/app/`.
-- **AAB nuevo ya compilado:** `app/android/app/build/outputs/bundle/release/app-release.aab` — `versionCode 2`, `versionName 1.1`, package `com.yallega.delivery`, 5.797.863 bytes, firmado con `yallega-upload.jks` (8E:A9...). Manifiesto incluye `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, plugin `@capacitor/geolocation`. **No fue subido todavía.**
+- **AAB nuevo:** `app/android/app/build/outputs/bundle/release/app-release.aab` — `versionCode 2`, `versionName 1.1`, package `com.yallega.delivery`, 5.797.863 bytes, firmado con `yallega-upload.jks` (8E:A9...). Manifiesto incluye `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, plugin `@capacitor/geolocation`. **Subido y publicado en Pruebas internas el 1-ene-2027 (Release 1.1 disponible para verificadores internos); producción sigue en 1.0.0.**
+- Play marcó dos advertencias no bloqueantes: sin archivo de desofuscación y sin símbolos de depuración. El upload pasó como “App bundle 2 (1.1)”.
 - El AAB anterior (com.yallega.app) quedó reemplazado por la copia del build; no es válido para la ficha de Play actual.
 - `app/android/upload_certificate.pem` es el certificado público nuevo (8E:A9...). `app/android/upload_certificate.pem` no es un secreto, pero no hace falta commitearlo.
 
-### Próximos pasos al 31-dic (después de las 7:01 p.m. UTC-5 = 1-ene 00:01 UTC)
+### Estado al 1-ene-2027 y próximos pasos
 
-1. Refrescar Play Console → **Firma de apps** y confirmar que la nueva clave ya está activa.
-2. Subir el AAB a **Pruebas internas** (no a producción de entrada).
-3. Verificar que Play lo acepte, que se vea versión 2 / 1.1, y probar la app: permiso de ubicación nativo y que siga funcionando.
-4. Después, con OK explícito del dueño, promover a producción.
+1. ✅ Clave nueva activa confirmada en Play Console.
+2. ✅ AAB subido a **Pruebas internas** y publicado (versión 2 / 1.1; Release ID 1.1, “Disponible para verificadores internos”). Track interno ya existía con lista `ya llega` (30 usuarios).
+3. Probar en dispositivo con el enlace de Pruebas internas: permiso de ubicación nativo, la app abre y funciona. La lista interna `ya llega` ya tenía 30 usuarios y quedó activa.
+4. Después, con OK explícito del dueño, promover a producción (current prod 1.0.0; no lo hice todavía).
 5. No borrar la app de Play ni tocar la App Store.
 
 ## Cuentas y datos de prueba
