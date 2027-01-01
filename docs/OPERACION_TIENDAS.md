@@ -1,6 +1,6 @@
 # Ya Llega — contexto operativo persistente
 
-**Última actualización: 1-ene-2027, 14:38 (hora de Ecuador/Colombia).**
+**Última actualización: 1-ene-2027, 15:09 (hora de Ecuador/Colombia).**
 
 Esta carpeta es la copia de trabajo oficial del proyecto. Se guardó acá para que la información de App Store, Google Play, Render, llaves y evidencia no vuelva a perderse.
 
@@ -28,7 +28,7 @@ Esta carpeta es la copia de trabajo oficial del proyecto. Se guardó acá para q
 
 No confundir: `com.yallega.app` sigue siendo el bundle de iOS. **Android/Play ahora usa `com.yallega.delivery`**.
 
-## App Store / iOS — estado al 29-dic-2026
+## App Store / iOS — estado al 29-dic-2026 (sin cambios al 1-ene-2027)
 
 - App Store Connect App ID: **6852565083**
 - Bundle ID: `com.yallega.app`
@@ -41,13 +41,13 @@ No confundir: `com.yallega.app` sigue siendo el bundle de iOS. **Android/Play ah
 - Render tiene `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_P8`, `APNS_BUNDLE_ID=com.yallega.app`. Se validó contra Apple: con token inválido respondió `400 BadDeviceToken` (JWT/HTTP2 OK). **Falta una prueba de recepción en un iPhone físico:** no había tokens iOS registrados en producción.
 - Docs: `app/docs/IOS_APP_STORE.md`, `app/docs/AUDITORIA_PRODUCCION.md`.
 
-## Google Play / Android — estado al 29-dic-2026
+## Google Play / Android — estado al 1-ene-2027
 
 - Play Console developer ID: `8973163605945805248`
 - App ID de Play Console: `4975158539883960484`
 - Nombre: **Ya Llega**; cuenta/desarrollador: **NEURO IA**.
 - Package de la app publicada: **`com.yallega.delivery`** (no `com.yallega.app`).
-- Producción actual: versión **1.0.0**, 3 países, 16 instalaciones (dato de Play Console al 29-dic).
+- Producción actual: **2 (1.1) PUBLICADA el 1-ene-2027 a las 2:55 p.m. UTC-5 (Envío 8, “Publicado”)**, despliegue gradual al **100% en Argentina y Ecuador únicamente** (Play la presentó como “Iniciar el lanzamiento en etapas para un 100% en 2 países o regiones: Argentina, Ecuador”). La 1.0.0 anterior tenía 3 países, 16 instalaciones al 29-dic; la 1.1 reemplaza la versión publicada. La ficha pública sigue disponible en EC y AR.
 - La app ya está aprobada/publicada en Play.
 
 ### Firma de Android — MUY IMPORTANTE
@@ -56,7 +56,7 @@ No confundir: `com.yallega.app` sigue siendo el bundle de iOS. **Android/Play ah
 - El keystore local `app/android/yallega-upload.jks` (alias `upload`) tiene SHA-256 **`8E:A9:24:66:09:F4:E0:92:DE:5F:12:4F:63:64:53:A8:B9:72:AE:CE:02:C3:FA:2C:B7:11:B5:72:AB:60:14:EC`** (SHA-1 `4A:58:53:20:29:D8:40:BF:54:8D:33:DE:E2:C6:01:A9:6B:D1:16:EE`). **No era la upload key original**, pero **desde el 1-ene-2027 es la upload key activa** tras el restablecimiento.
 - El **29-dic-2026** se solicitó en Play Console el **restablecimiento de la clave de carga** con `app/android/upload_certificate.pem` (certificado del keystore nuevo). Play mostró: **“Se está procesando tu nueva clave de carga y entrará en vigencia el 31 de diciembre de 2026 a la(s) 7:01 p.m.”** El correo de Google del 29-dic lo confirma: **1-ene-2027 a las 00:01 UTC** (= 31-dic 7:01 p.m. UTC-5) y da como huellas nuevas SHA-1 `4A:58:53:20:29:D8:40:BF:54:8D:33:DE:E2:C6:01:A9:6B:D1:16:EE` y MD5 `B8:30:FF:4B:F7:B0:86:2D:D1:91:FA:01:6C:7B:D2:8F`. El correo advierte que no se pueden subir AAB/APK nuevos hasta que la clave nueva sea válida.
 - **1-ene-2027, 19:33 UTC:** verificado en Play Console que la upload key activa ya es `yallega-upload.jks` (SHA-256 8E:A9...).
-- No tocar/borrar la ficha de Play ni la versión 1.0.0.
+- No tocar/borrar la ficha de Play ni la versión publicada 1.1.
 - No tocar el keystore de **Rapidy** en OneDrive (`...\Rapidy\android\app\rapidy-release.jks`, SHA-256 `FD:29:...`). Solo se leyó para comparar.
 
 ### Cambios de Android ya hechos (29-dic, locales)
@@ -64,19 +64,22 @@ No confundir: `com.yallega.app` sigue siendo el bundle de iOS. **Android/Play ah
 - `app/android/app/build.gradle` quedó con `applicationId "com.yallega.delivery"`, `versionCode 2`, `versionName "1.1"`, signing config con `yallega-upload.jks`. `namespace` sigue siendo `com.yallega.app` (correcto; no hace falta mover clases).
 - `app/android/app/google-services.json` ahora incluye `com.yallega.app` **y** `com.yallega.delivery`.
 - Se registró la app Android `com.yallega.delivery` en el proyecto Firebase **`ya-llega-a43cb`** (alias "Ya Llega delivery"). El archivo `google-services.json` renovado está en `app/android/app/`.
-- **AAB nuevo:** `app/android/app/build/outputs/bundle/release/app-release.aab` — `versionCode 2`, `versionName 1.1`, package `com.yallega.delivery`, 5.797.863 bytes, firmado con `yallega-upload.jks` (8E:A9...). Manifiesto incluye `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, plugin `@capacitor/geolocation`. **Subido y publicado en Pruebas internas el 1-ene-2027 (Release 1.1 disponible para verificadores internos); producción sigue en 1.0.0.**
-- Enlace oficial de Pruebas internas para testers: https://play.google.com/apps/internaltest/4701051077766697143 (lista interna `ya llega`, 30 usuarios). El enlace de acceso público de Play sigue siendo la 1.0.0 hasta promover.
+- **AAB 1.1:** `app/android/app/build/outputs/bundle/release/app-release.aab` — `versionCode 2`, `versionName 1.1`, package `com.yallega.delivery`, 5.797.863 bytes, firmado con `yallega-upload.jks` (8E:A9...). Manifiesto incluye `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, plugin `@capacitor/geolocation`. **Publicado el 1-ene-2027: primero en Pruebas internas y luego, con OK del dueño, promovido a Producción (Envío 8, “Publicado”, lanzamiento al 100% en Argentina y Ecuador).**
+- Enlace oficial de Pruebas internas para testers: https://play.google.com/apps/internaltest/4701051077766697143 (lista interna `ya llega`, 30 usuarios; en la verificación del 1-ene se vio también la lista `verificadores pros`, 17 usuarios).
 - Play marcó dos advertencias no bloqueantes: sin archivo de desofuscación y sin símbolos de depuración. El upload pasó como “App bundle 2 (1.1)”.
 - El AAB anterior (com.yallega.app) quedó reemplazado por la copia del build; no es válido para la ficha de Play actual.
 - `app/android/upload_certificate.pem` es el certificado público nuevo (8E:A9...). `app/android/upload_certificate.pem` no es un secreto, pero no hace falta commitearlo.
 
-### Estado al 1-ene-2027 y próximos pasos
+### Estado al 1-ene-2027 (15:09 UTC-5) y próximos pasos
 
 1. ✅ Clave nueva activa confirmada en Play Console.
-2. ✅ AAB subido a **Pruebas internas** y publicado (versión 2 / 1.1; Release ID 1.1, “Disponible para verificadores internos”). Track interno ya existía con lista `ya llega` (30 usuarios).
-3. Probar en dispositivo con el enlace de Pruebas internas: permiso de ubicación nativo, la app abre y funciona. La lista interna `ya llega` ya tenía 30 usuarios y quedó activa.
-4. Después, con OK explícito del dueño, promover a producción (current prod 1.0.0; no lo hice todavía).
-5. No borrar la app de Play ni tocar la App Store.
+2. ✅ AAB 1.1 subido a **Pruebas internas** y luego **promovido a Producción** con autorización del dueño.
+3. ✅ **Producción actual: 2 (1.1), “Publicado” el 1-ene-2027, Envío 8**, al **100% en Argentina y Ecuador**. El aviso de Play: “Se publicó la actualización de la app. Los usuarios deberían ver los cambios de inmediato, pero es posible que demore un poco más.”
+4. ✅ **Conflicto de estado de comerciante corregido:** Play bloqueaba el envío porque faltaba la declaración de estado de comerciante a nivel de app. Se respondió “Sí, mi estado de comerciante se aplica a esta app” y se guardó el enlace de **Condiciones del Servicio**: https://app-delivery-lautaro-ezequi.onrender.com/terminos-y-condiciones. El envío quedó publicado.
+5. ⏳ **Prueba en dispositivo real de Android:** falta confirmar desde Play Store que el teléfono del dueño recibe la 1.1 y que aparece el diálogo nativo de permiso de ubicación al usar “Usar mi ubicación actual”.
+6. ✅ **Seguridad de los datos (leída de la ficha pública de Play):** el desarrollador declara **no compartir datos con terceros**; declara que la app **puede recoger Ubicación aproximada** e **Información personal (Nombre, Correo electrónico y Número de teléfono)**; datos cifrados en tránsito; el usuario puede solicitar eliminación de datos. Revisar si se agrega ubicación precisa: la declaración pública actual dice “Ubicación aproximada”, mientras el manifiesto pide ACCESS_FINE_LOCATION y ACCESS_COARSE_LOCATION. Revisar la declaración en Play Console cuando sea accesible la sección Contenido de la app.
+7. Observed en la consola el 1-ene: la sección “Contenido de la app” no aparecía en el menú lateral colapsado; “Estado de comerciante a nivel de la app y Condiciones del Servicio” sí se abrió desde la verificación de publicación. Para futuros cambios revisar el Centro de políticas y Contenido de la app.
+8. No borrar la app de Play ni tocar la App Store.
 
 ## Cuentas y datos de prueba
 
