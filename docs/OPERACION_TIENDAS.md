@@ -65,6 +65,7 @@ No confundir: `com.yallega.app` sigue siendo el bundle de iOS. **Android/Play ah
 - `app/android/app/google-services.json` ahora incluye `com.yallega.app` **y** `com.yallega.delivery`.
 - Se registró la app Android `com.yallega.delivery` en el proyecto Firebase **`ya-llega-a43cb`** (alias "Ya Llega delivery"). El archivo `google-services.json` renovado está en `app/android/app/`.
 - **AAB nuevo:** `app/android/app/build/outputs/bundle/release/app-release.aab` — `versionCode 2`, `versionName 1.1`, package `com.yallega.delivery`, 5.797.863 bytes, firmado con `yallega-upload.jks` (8E:A9...). Manifiesto incluye `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, plugin `@capacitor/geolocation`. **Subido y publicado en Pruebas internas el 1-ene-2027 (Release 1.1 disponible para verificadores internos); producción sigue en 1.0.0.**
+- Enlace oficial de Pruebas internas para testers: https://play.google.com/apps/internaltest/4701051077766697143 (lista interna `ya llega`, 30 usuarios). El enlace de acceso público de Play sigue siendo la 1.0.0 hasta promover.
 - Play marcó dos advertencias no bloqueantes: sin archivo de desofuscación y sin símbolos de depuración. El upload pasó como “App bundle 2 (1.1)”.
 - El AAB anterior (com.yallega.app) quedó reemplazado por la copia del build; no es válido para la ficha de Play actual.
 - `app/android/upload_certificate.pem` es el certificado público nuevo (8E:A9...). `app/android/upload_certificate.pem` no es un secreto, pero no hace falta commitearlo.
